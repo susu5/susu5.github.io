@@ -10,6 +10,8 @@
   function publicPath(page, id) {
     if (Object.hasOwn(sections, page)) return sections[page];
     if (!Object.hasOwn(details, page) || !/^[A-Za-z0-9_-]{1,100}$/.test(String(id ?? ''))) return null;
+    if (page === 'project' && String(id) === '6' &&
+        globalThis.SITE_DATA?.projects?.some(p => p.id === 6 && p.studioPath === '/prompt/')) return '/prompt/';
     const names = slugs[page];
     const segment = names && Object.hasOwn(names, id) ? names[id] : id;
     return '/' + details[page] + '/' + segment + '/';

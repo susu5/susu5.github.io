@@ -30,7 +30,7 @@ function pageDescription(main, fallback) {
   return (text || fallback).replace(/\s+/g, ' ').trim().slice(0, 150);
 }
 
-export async function writePublicPages({ root, output }) {
+export async function writePublicPages({ root, output, withPrompt = false }) {
   const [shell, raw] = await Promise.all([
     readFile(resolve(root, 'index.html'), 'utf8'),
     readFile(resolve(output, 'content.json'), 'utf8')
@@ -52,6 +52,10 @@ export async function writePublicPages({ root, output }) {
   for (const { page, item, title, description } of pages) {
     const pathname = page === 'missing' ? '/404.html' : context.SUSU_PATHS.publicPath(page, item?.id);
     if (!pathname || entries.has(pathname)) throw new Error('Invalid or duplicate public route for ' + page + '/' + item?.id);
+    if (withPrompt && page === 'project' && pathname === '/prompt/') {
+      entries.set(pathname, '');
+      continue;
+    }
     const dom = new JSDOM(shell);
     try {
       const { document } = dom.window;
@@ -95,6 +99,7 @@ export async function writePublicPages({ root, output }) {
     }
   }
 
+  if (withPrompt && !entries.has('/prompt/')) entries.set('/prompt/', '');
   const urls = [...entries].map(([pathname, lastmod]) =>
     '  <url><loc>' + origin + pathname + '</loc>' + (lastmod ? '<lastmod>' + lastmod + '</lastmod>' : '') + '</url>'
   );
