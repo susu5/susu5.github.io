@@ -8,7 +8,7 @@ const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 const output=resolve(root,process.argv[2]||'_site');
 await mkdir(output,{recursive:false});
 // Only the browser UI is public. Client installers and the model service stay outside Pages.
-const allowed = ['appearance.js','archive.js','headings.woff','index.html','interface.js','mono.ttf','workbench.js'];
+const allowed = ['appearance.js','archive.js','headings.woff','index.html','interface.js','mono.ttf','portal.js','workbench.js'];
 const files = (await readdir(resolve(root,'prompt'))).sort();
 if(files.join('/')!==allowed.join('/'))throw new Error('Unexpected file in the web workbench.');
 const roots=['prompt','assets','admin','index.html','CNAME','.nojekyll','content.json','content-loader.js','content-rules.js','content-covers.js','content-covers.css','markdown-content.js','markdown-content.css','site-paths.js','site.js','style.css','jade.css','theme.css','theme.js','marked.umd.js','marked-LICENSE.md'];

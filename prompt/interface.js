@@ -2,6 +2,7 @@
 /* V2 interactions for the signed client. Native controls retain ownership of all requests. */
 (()=>{
 'use strict';
+if(document.documentElement.dataset.susu5Link)return;
 const el=id=>document.getElementById(id), q=(s,r=document)=>r.querySelector(s), all=(s,r=document)=>[...r.querySelectorAll(s)];
 const html=(markup)=>{const t=document.createElement('template');t.innerHTML=markup.trim();return t.content.firstElementChild};
 function add(where,markup,how='beforeend'){const a=html(markup);where.insertAdjacentElement(how,a);return a}

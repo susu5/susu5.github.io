@@ -4146,5 +4146,5 @@ function openGenerator(){
 }
 window.history.scrollRestoration='manual';
 window.addEventListener('hashchange',renderPage);
-initSources();showStage(0);handoffLabel();if(historySetup)buddyStart();else startStudio();
+if(!document.documentElement.dataset.susu5Link){initSources();showStage(0);handoffLabel();if(historySetup)buddyStart();else startStudio();}
 
