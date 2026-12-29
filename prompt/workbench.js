@@ -225,6 +225,7 @@ function fileSize(bytes){
 function materialList(d){
   const body=panel('资料清单');
   const files=d.files;
+  vault.attachButtons(body,files,historyList.find(e=>e.data===d));
   const names=files.filter(f=>!f.url&&(isMedia(f)||!f.text)&&!f.busy).map(f=>f.name);
   body.append(make('p',[files.length+' 份资料',d.reference?'另有粘贴文字 '+count(d.reference):'',files.some(f=>f.url)?'链接仅作引用，未联网读取':''].filter(Boolean).join(' · ')));
   if(names.length)body.append(make('div','请在目标平台另附原件：'+names.join('、'),'attachNotice'));
@@ -247,6 +248,7 @@ function materialList(d){
   }
 }
 function showFiles(){
+  window.susuDraftChanged?.();
   const list=$('fileList');
   list.replaceChildren();
   let docs=false,media=false,links=false;
@@ -264,11 +266,11 @@ function showFiles(){
       docs=true;detail.push(f.busy?'读取中…':f.text?'正文 '+count(f.text):'仅引用文件名');
     }
     detail.push(fileSize(f.bytes),f.range,f.summary,f.use);
-    if(!f.url&&isMedia(f)&&!f.file)detail.unshift('需重新关联原件');
+    if(!f.url&&isMedia(f)&&!f.file&&!f.asset)detail.unshift('需重新关联原件');
     const meta=make('small',detail.filter(Boolean).join(' · '));
     meta.title=f.error||meta.textContent;
     body.append(title,meta);
-    const info=btn('编辑',()=>f.url?linkEditor(f.type,f):isMedia(f)?inspectMedia(f):inspectDoc(f),'accent');
+    const info=btn('编辑',()=>f.url?linkEditor(f.type,f):isMedia(f)?vault.media(f):inspectDoc(f),'accent');
     info.disabled=!!f.busy;info.setAttribute('aria-label','编辑 '+label);
     const remove=btn('',()=>{uploads=uploads.filter(x=>x!==f);showFiles();markDirty()});
     remove.innerHTML='<svg><use href="#i-X"/></svg>';remove.setAttribute('aria-label','移除 '+label);
@@ -306,7 +308,7 @@ async function addFiles(files){
     if(uploads.some(x=>x.file===file||(!x.url&&x.name===file.name&&x.bytes===file.size&&x.modified===file.lastModified))){toast('已添加过这份文件');continue}
     const type=fileType(file);
     const data={type,name:file.name,text:'',busy:type==='doc',use:'',bytes:file.size,modified:file.lastModified};
-    uploads.push(data);
+    data.file=file;uploads.push(data);
     if(isMedia(data)){data.file=file;watchDuration(data)}
     else queue.push([file,data]);
   }
@@ -364,7 +366,7 @@ function inspectDoc(f){
       if(file.name!==f.name||file.size!==f.bytes){message.textContent='文件名或大小与记录不同。更换资料请先移除旧项。';return}
       read.disabled=true;message.textContent='读取中…';
       try{
-        const result=await readSource(file,{});
+        const result=await readSource(file,{});f.file=file;delete f.asset;
         ta.value=result;ta.oninput();message.textContent='已提取 '+count(result)+'，请核对后保存。';
       }catch{message.textContent='未提取到正文，可手动粘贴文字或保留文件名。'}
       finally{read.disabled=false}
@@ -524,8 +526,9 @@ async function copyText(text,message='已复制完整提示词'){
   return true;
 }
 function dataFromForm(){return {reference:[$('reference').value.trim(),window.susuView?.sources()].filter(Boolean).join('\n\n'),files:uploads}}
-function markDirty(){clearAI('generator');dirty=true;if(state)state.invalid=true;updateForm()}
+function markDirty(){window.susuDraftChanged?.();clearAI('generator');dirty=true;if(state)state.invalid=true;updateForm()}
 function updateForm(){
+ window.susuDraftChanged?.();
  $('checkFiles').hidden=!uploads.length&&!dataFromForm().reference;$('inputNote').textContent='';
  $('previewCard').disabled=uploads.some(f=>f.busy);
 }
@@ -569,7 +572,7 @@ $('help').onclick=()=>{
   body.append(make('p','网页版默认未连接 AI 模型。可在浏览器中整理需求、使用模板、管理提示词库和历史。下方涉及模型的步骤在本机连接后可用。','infoLine'));
   for(const [title,text] of [
     ['01　选择输入方式','首页可选「一句话描述」或「填写需求卡」。开始后只显示当前方式，返回第一步即可切换。核对需求卡后点一次「确认需求，生成提示词」即可。'],
-    ['提示词优化','选项目，粘贴原话，点击「优化提示词」。可缩小到某个事项，展开查看将发给模型的历史摘录。每个事项优先取常用版，没有常用版则取最新版。选「不引用历史」只改写原话。优化结果可以编辑、复制或存入提示词库，不会覆盖原版本。'],
+    ['提示词优化','在「生成」中打开「优化已有提示词」，选择项目、粘贴原话，点击「优化提示词」。可缩小到某个事项，展开查看将发给模型的历史摘录。每个事项优先取常用版，没有常用版则取最新版。选「不引用历史」只改写原话。优化结果可以编辑、复制或存入提示词库，不会覆盖原版本。'],
     ['02　组合参考资料','文字、文档、视频、音频、网站和聊天记录可同时添加。每项可单独注明用途。点「编辑」补充说明、核对摘录或指定时间段。'],
     ['文档','支持 TXT、MD、CSV、JSON、HTML、DOCX、XLSX、PPTX 和文字型 PDF。表格取原始值，扫描页和图片不会自动识别。单个文档超过 16 MB、超过 24 万字、无法提取文字或文档正文总计超过 50 万字时保留文件名，可手动补充内容。'],
     ['视频与音频','可选择本地文件，浏览器支持的格式可预览，也可从「网站地址」添加线上音视频。请填写重点时段、分析目的，或粘贴字幕和转写稿。网页不自动听写，不将媒体文件打包进 TXT。需要核实画面或声音时，请在目标平台另附原件。'],
@@ -578,12 +581,13 @@ $('help').onclick=()=>{
     ['04　提示词字数与精细度','默认要求 AI 将提示词控制在 3000 字以内，可另选上限或不限字数。精简版突出关键指令，标准版写清步骤，详细版说明判断条件，深度版增加边界案例和复核方法。收到正文后按实际字符统计，包含标点、空格和换行。超出上限时可以编辑或请 AI 精简。'],
     ['05　模型设置','优先使用技能会话或客户端提供的对话入口。本机服务可连接内置云服务地址。独立文件、任意转发地址和本地自设的模型地址不会收到受保护的任务。测试连接会向所选接口发送一条短消息，可能产生少量费用。保存默认设置只保留服务商、地址、模型名称和优先顺序。密钥刷新后失效。'],
     ['生成与审核','AI 会结合资料和每轮回答按需追问，重述需求、整理卡片。在确认页核对边界、提示词设置和资料。确认后，AI 生成提示词并另行审核，有问题时自动修订一次并复审。'],
-    ['等待与重试','梳理、生成和审核时可切到其他页面。完成后点击「查看」返回。编辑本次输入会停止沿用旧回复。客户端一次处理一条请求，排队时可单独取消。只有通过检查的完整响应才会显示在页面中。可在「模型设置」查看本页请求耗时。'],
+    ['等待与重试','梳理、生成和审核时可切到其他页面。完成后点击「查看」返回。编辑本次输入会停止沿用旧回复。客户端一次处理一条请求，排队时可单独取消。只有通过检查的完整响应才会显示在页面中。可在「设置 → 模型设置」查看本页请求耗时。'],
     ['接口连接失败','请在自己的客户端打开完整工作台，或从技能目录的 assets 文件夹启动 SUSU5_启动模型版.cmd。不同入口的历史和默认配置独立，请在切换前备份。'],
-    ['06　场景模板','在提示词生成页点击「选择模板」即可填入示例。已有草稿或附件时，选「仅套用设置」可保留自己的需求和资料。项目、提示词字数和精细度都保持不变。需要对比或预览模板时，可进入「场景模板」页。'],
-    ['07　归档与隐私','生成前可选择项目和事项。选择已有事项会新增一个版本，保持“自动新建事项”会按任务目标建立独立事项。独立网页版默认在当前浏览器保存收到或导入的提示词、输入文字、附件信息、已嵌入的正文和链接。临时任务请选择「仅本次会话」。未提交或未导入结果的草稿不会自动保存。会话版默认仅本页保留，选“未分类”或其他项目会把记录写入本机用户目录下 .susu5/prompt-studio。音视频和文档原件请自行保留。切换浏览器、移动网页或清除站点数据可能导致记录不可见，请先在历史记录页导出备份。'],
+    ['06　场景模板','在提示词生成页点击「选择模板」即可填入示例。已有草稿或附件时，选「仅套用设置」可保留自己的需求和资料。项目、提示词字数和精细度都保持不变。需要对比或预览模板时，可进入「模板」页。'],
+    ['07　归档与隐私','在「设置 → 数据与备份」选择位置、导出或恢复备份。正式保存的资料包括附件原件。网页与客户端独立存储，可通过 ZIP 转移。未保存草稿及仅本次会话的内容不会进入备份。旧版缺少的原件可在历史的参考资料中补充。'],
     ['08　历史改版','按项目展开事项，查看每一版的提示词、需求和资料。编辑为新版会保留原文。重述并优化会先整理需求卡，确认后才生成。可将任一版设为常用。对比版本可选择任意两版，点“…”可恢复为新版、移动单个版本或存入提示词库。点击事项名称旁的铅笔可改名或连同全部版本移动。'],
-    ['09　提示词库','可直接保存提示词、资料摘录或常用链接。内置 10 个分类和 33 个标签，可在“管理”中自定义。选择分类即可点选对应标签，也能手动填写。接入客户端或 API 后，选择“AI 推荐并预览”自动填写标题、分类和标签，修改后点击“确认保存”。手动保存不调用模型，项目可不选。文档仅保存提取的文字。点击标题查看全文，选择“用作资料”可追加到生成器的参考资料。生成结果和历史记录都能直接存入库。'],
+    ['09　提示词库','可直接保存提示词、资料摘录或常用链接。内置 10 个分类和 33 个标签，可在“管理”中自定义。选择分类即可点选对应标签，也能手动填写。接入客户端或 API 后，选择“AI 推荐并预览”自动填写标题、分类和标签，修改后点击“确认保存”。手动保存不调用模型，项目可不选。文档原件随收藏一起保存，可在保存前移除原件。点击标题查看全文，选择“用作资料”可追加到生成器的参考资料。生成结果和历史记录都能直接存入库。'],
+    ['填空与复制','“我的”和“社区”都可以切换卡片、展开和卡牌视图。卡牌中可左右切换、抽一张或翻开填写。点“填写并复制”，在正文的绿色区域填写。新建或编辑提示词时可选中文字后点“插入填空”，也可输入 {{名称}}。同名位置只填一次。社区收藏会保存空白模板，取消星标仍保留个人副本。填写内容只保留到本页刷新或关闭，点“用作资料”可将完成的正文带到生成器。'],
     ['查找与整理','关键词会匹配标题、正文、分类、标签、链接和项目名。多个关键词用空格隔开，须全部命中。选择“批量整理”可以调整多条收藏的分类和标签。AI 语义搜索会独立检查当前筛选范围，发送前可预览并取消附带正文摘录。']
   ])body.append(make('h3',title),make('p',text));
 };
@@ -600,7 +604,7 @@ const projectOf=e=>e.data.project||localProject;
 let db=null;
 function storageProblem(message){
   $('storeAlert').hidden=false;
-  $('storeAlert').textContent=message+' 请在「历史记录 → 备份与恢复」导出重要内容。';
+  $('storeAlert').textContent=message+' 请在「设置 → 数据与备份」导出重要内容。';
 }
 function storedItem(type,row){
   if(type!=='records')return row;
@@ -615,66 +619,16 @@ function pendingSave(task){
  if(!pendingSaves++)window.addEventListener('beforeunload',protectWrites);
  return task.finally(()=>{if(!--pendingSaves)window.removeEventListener('beforeunload',protectWrites)});
 }
-function commit(changes){
- if(!db||!changes.length)return Promise.resolve(!changes.length);
- try{
-  if(sessionMode){
-   const body=JSON.stringify(changes.map(([store,item])=>[store,typeof item==='string'?item:storedItem(store,item)]));
-   saves=pendingSave(saves.then(()=>sessionFetch('workspace',body)).then(async response=>{
-    if(response.headers.get('content-type')?.includes('application/json')){
-     const {assigned}=await response.json();
-     for(const [id,version] of assigned||[]){
-       const e=historyList.find(row=>row.id===id);
-       if(!e)continue;
-       e.version=e.prompt.version=version;
-       const m=getMatter(e.matter);if(m)m.high=Math.max(m.high,version);
-     }
-     if(assigned?.length){if(!$('historyPage').hidden)renderHistory();syncSaveMatter()}
-    }
-    return true;
-   }).catch(()=>{
-    storageProblem('未能保存到本机，本次更改仅在当前页面有效。');return false;
-   }));
-   return saves;
-  }
-  const tx=db.transaction([...new Set(changes.map(c=>c[0]))],'readwrite');
-  const done=new Promise(resolve=>{
-   tx.oncomplete=()=>resolve(true);
-   tx.onabort=()=>{storageProblem('本次本机保存失败，修改仅在当前页可见。');resolve(false)};
-  });
-  try{
-   for(const [store,value] of changes){
-    const table=tx.objectStore(store);
-    if(typeof value==='string')table.delete(value);
-    else table.put(storedItem(store,value));
-   }
-  }catch{tx.abort()}
-  return pendingSave(done);
- }catch{storageProblem('无法写入浏览器存储，本次修改仅在当前页可见。');return Promise.resolve(false)}
-}
+function commit(changes){return vault.commit(changes)}
 function persistRecord(e){
   if(projectOf(e)!==temporary)commit([['records',e]]);
 }
 async function startStudio(){
   document.querySelector('main').inert=true;
   try{
-    const data=sessionMode?await (await sessionFetch('workspace')).json():await new Promise((resolve,reject)=>{
-      const request=indexedDB.open('SUSU5.promptStudio.susu5.web',3);
-      request.onupgradeneeded=()=>{
-        for(const key of [...Object.keys(stores),'catalog'])if(!request.result.objectStoreNames.contains(key))request.result.createObjectStore(key,{keyPath:'id'});
-      };
-      request.onerror=request.onblocked=reject;
-      request.onsuccess=()=>{
-        db=request.result;
-        db.onversionchange=()=>{db.close();db=null;storageProblem('存储已更新，请刷新后继续。')};
-        const names=[...Object.keys(stores),'catalog'];
-        const tx=db.transaction(names,'readonly');
-        const items=names.map(k=>[k,tx.objectStore(k).getAll()]);
-        tx.oncomplete=()=>resolve(items.map(([k,r])=>[k,r.result]));
-        tx.onabort=reject;
-      };
-    });
-    if(sessionMode)db=true;
+    const data=await vault.open();
+    if(!data)return;
+    db=true;
     let saved;
     for(const [k,items] of data){
       if(k==='catalog'){saved=items.find(x=>x.id==='library');continue}
@@ -684,7 +638,8 @@ async function startStudio(){
   }catch(e){db=null;storageProblem(sessionMode?(e.studioOffline?e.message:'暂时无法读取本机历史，请检查工作台连接。'):'浏览器未允许本机存储。刷新或关闭后，本次内容会清空。')}
   document.querySelector('main').inert=false;
   refreshProjects();initHistory();if(sessionMode)buddyReset();renderPage();
-  if(sessionMode&&db)startSyncMonitor();
+  if(db)studioFlow.init();
+  if(sessionMode&&db&&!window.susuStorageMonitor){window.susuStorageMonitor=true;startSyncMonitor()}
 }
 // Session mode only. Never reload the page or replace drafts, selection, pins or filters.
 let syncRevision='',checkingSync=false;
@@ -704,7 +659,7 @@ async function checkStudioSync(){
    const at=new Date(info.checked).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
    badge.hidden=false;
    badge.textContent='同步检查 '+at+(info.pending?' · '+info.pending+' 条处理中':'')+(info.held?' · '+info.held+' 条待确认':'')+(info.problems?' · 有来源待核实':'');
-   badge.title='前往「同步管理」查看待确认项。历史记录中的自动归档版本可在原始需求里查看来源。';
+   badge.title='前往「同步」查看待确认项。历史记录中的自动归档版本可在原始需求里查看来源。';
    if(!info.revision||info.revision===syncRevision)return;
    const edit=saves,remote=Object.fromEntries(await (await sessionFetch('workspace')).json());
    if(edit!==saves||pendingSaves||document.querySelector('dialog[open]'))return;
@@ -732,6 +687,308 @@ async function checkStudioSync(){
  }
  finally{checkingSync=false}
 }
+// Client onboarding, draft hand-off and task feedback. No model configuration is serialized.
+const studioFlow=(()=>{
+ const selector='susu5:first-sources', max=32*1024*1024, limit=160*1024*1024;
+ const ensure=(v,m='草稿格式或校验值无效，已保留当前内容。')=>{if(!v)throw Error(m)};
+ const str=x=>typeof x==='string'?x:'';
+ const clientNames=()=>Object.entries(studioAgents).map(([id,v])=>[id,v[0]]);
+ function setup(dialog){
+  if(buddy.mode||!buddy.admin)return ()=>{};
+  const details=make('details',null,'firstSources'),boxes=make('div',null,'sourceChecks');
+  const summary=make('summary','同时收取其他对话的提示词 · 可选');
+  details.append(summary,make('p','只勾选你允许的来源。工作台打开时定期扫描已授权的回执和文件，Codex 对话采集与 AI 归档还需在 Codex 启用归档任务。'),boxes);
+  for(const [id,title] of clientNames()){
+   const label=make('label'),input=make('input');input.type='checkbox';input.value=id;input.name='syncFrom';
+   label.append(input,make('span',title));boxes.append(label)
+  }
+  const selected=()=>[...boxes.querySelectorAll('input:checked')].map(e=>e.value);
+  boxes.onchange=()=>summary.textContent=selected().length?'收取成稿 · 已选 '+selected().length+' 个来源':'同时收取其他对话的提示词 · 可选';
+  dialog.append(details,make('p','下面的保存方式只用于工作台内的新提示词。未勾选的来源保持原设置。','flowHint'));
+  return mode=>{
+   if(mode==='test'||!selected().length)return;
+   try{sessionStorage.setItem(selector,JSON.stringify({mode,client:studioClient,ids:selected()}))}
+   catch{setTimeout(()=>toast('请在「同步」页选择来源。'),0)}
+  };
+ }
+ const taskText='请为本机 SUSU5 提示词工作台检查已有的增量归档任务。已有则复用，不重复创建。仅在我已授权的来源范围内，按已安装技能的同步说明设置每小时检查一次的归档任务，遵守工作台的归档间隔。保留原项目、事项和历史，跨端同稿去重，修改稿追加版本。禁止读取凭据、未授权来源和私有聊天缓存。请核实任务状态后告诉我。';
+ function syncSummary(root,state){
+  const active=state.clients.filter(x=>x.enabled);
+  const info=make('section',null,'syncScope');info.id='syncScope';
+  info.append(make('strong','已授权 '+active.length+' / '+state.clients.length+' 个来源'),
+    make('span',active.length?'工作台开启时自动扫描已授权文件与回执。':'自动保存只保存本工作台生成的内容。'),
+    make('span',state.lastRun?'上次完成归档 '+sxTime(state.lastRun*1000):'尚无完成归档的记录'));
+  if(active.length)info.append(btn('在 Codex 启用定时归档',()=>{
+   const b=panel('定时归档');
+   b.append(make('p','把指令发送给 Codex，按客户端提示确认。只有完成授权并成功运行后，才会显示归档时间。'),
+    make('p','已授权来源 · '+active.map(c=>c.label).join('、'),'draftMeta'),make('p',taskText,'draftQuote'),
+    btn('复制归档指令',()=>copyText(taskText,'已复制，请发送给 Codex'),'go'))
+  },'accent'));
+  root.append(info)
+ }
+ let scanTimer,scanning=false;
+ async function scan(quiet){
+  if(scanning||!db||document.hidden||sxBusy||pendingSaves||[...aiTasks.values()].some(t=>t.running))return;
+  scanning=true;
+  try{
+   const st=await sxRequest({op:'status'});
+   if(!st.clients.some(c=>c.enabled))return;
+   if(quiet&&Date.now()-Number(st.checked||0)<290000)return;
+   const after=await sxRequest({op:'scan'});
+   if(after.last?.new)toast('收到 '+after.last.new+' 份成稿，可在「同步」查看归档进度');
+   if(!$('syncPage').hidden&&!sxBusy&&!document.querySelector('dialog[open]'))sxPaint(after)
+  }catch{if(!quiet)toast('自动扫描未完成，请到「同步」检查来源。')}
+  finally{scanning=false}
+ }
+ async function sources(){
+  if(!historySetup||!buddy.admin||buddy.mode==='test'||scanTimer)return;
+  let selection;
+  try{selection=JSON.parse(sessionStorage.getItem(selector)||'null')}catch{}
+  if(selection?.client===studioClient&&selection.mode===buddy.mode&&Array.isArray(selection.ids)){
+   try{
+    let st=await sxRequest({op:'status'});
+    for(const id of selection.ids)if(st.clients.some(c=>c.id===id&&!c.enabled)){
+     st=await sxRequest({op:'toggle',client:id,enabled:true})
+    }
+    sessionStorage.removeItem(selector);
+    toast('来源已授权。请在「同步」查看收取情况并启用定时归档。');
+    if(!$('syncPage').hidden)sxPaint(st)
+   }catch{try{sessionStorage.removeItem(selector)}catch{}toast('部分来源未能启用，请在「同步」核对。')}
+  }
+  scanTimer=setInterval(()=>scan(true),300000);
+  setTimeout(()=>scan(!selection),1400)
+ }
+ function watch(task,last){
+  const time=make('small','','flowTime');time.setAttribute('aria-live','off');
+  task.row.querySelector('.flowTime')?.remove();task.row.lastElementChild.before(time);
+  const set=()=>{
+   if(!task.running||!task.row.contains(time)){clearInterval(timer);return}
+   const sec=Math.floor((performance.now()-(last.sent||last.start))/1000);
+   const stage={launch:'正在启动模型',started:'会话已就绪',working:'模型处理中'}[last.progress];
+   time.textContent=(stage?stage+' · ':'')+sec+' 秒'+(sec>=8?' · 可先浏览词库或历史':'')
+  };
+  const timer=setInterval(set,500);set()
+ }
+ const selected=()=>!$('optimizePage')?.hidden?'opt':directMode?'form':'idea';
+ const draftKeys=['name','title','type','url','platform','summary','use','range','text','error'];
+ function snapshot(){
+  const mode=selected(),opt=mode==='opt',d=directMode?readDirect():{...seed};
+  const answered=state?.list?.map((q,i)=>answerAt(i)?q.title+' '+answerAt(i):'').filter(Boolean).join('\n')||'';
+  const prefs=state?.settings||savedSettings;
+  const card=state?.phase===2&&state.card?Object.fromEntries(keys.map(k=>[k,str(state.card[k])])):null;
+  const data={schema:'susu5-input-v1',mode,idea:opt?opInput.value:$('idea').value,
+   card:opt?{}:card||d,review:!!card,reference:opt?'':[dataFromForm().reference,answered].filter(Boolean).join('\n\n'),
+   role:opt?'':val('workRole'),limits:opt?'':val('workExtra'),template:opt?'':templateKey,
+   prefs:{...prefs},format:fixedFormat()?$('answerKind').value:'',spec:val('answerSpec'),
+   opt:opt?deskStudio.draftOpt():null,files:[]};
+  const files=opt?[]:uploads.slice();
+  for(const f of files)data.files.push({...Object.fromEntries(draftKeys.map(k=>[k,str(f[k])])),bytes:f.file?.size||f.bytes||0,modified:f.file?.lastModified||f.modified||0});
+  return {data,files}
+ }
+ const notEmpty=d=>!!(d.idea?.trim()||d.reference?.trim()||d.files.length||d.role||d.limits||d.opt?.extra||d.opt?.material||Object.entries(d.card).some(([k,v])=>v&&k!=='missing'));
+ const filled=()=>notEmpty(snapshot().data);
+ const cache=new WeakMap();
+ async function pack({data,files},maxBytes){
+  const z=new JSZip(),seen=new Set();let size=0;
+  for(const [i,f] of files.entries()){
+   const item=data.files[i];
+   if(item.url)continue;
+   if(f.busy)throw Error('资料仍在读取，请稍后再试。');
+   if((size+=item.bytes)>maxBytes)throw Error('附件超出草稿容量，请移除大文件后重试。');
+   if(!f.file&&!f.asset){item.missing=true;continue}
+   const buf=f.file?await f.file.arrayBuffer():await vault.asset(f.asset);
+   const id=f.file&&cache.get(f.file)||await vault.sha(buf);
+   if(f.file)cache.set(f.file,id);
+   item.hash=id;item.bytes=buf.byteLength;
+   if(!seen.has(id))z.file('attachments/'+id,buf,{createFolders:false});
+   seen.add(id)
+  }
+  const text=JSON.stringify(data);
+  ensure(text.length<2500000,'草稿文字过长，请缩短资料后再试。');
+  z.file('workspace.json',text);z.file('manifest.json',JSON.stringify({type:'susu5-input-v1',hash:await vault.sha(text)}));
+  const buf=await z.generateAsync({type:'arraybuffer',compression:'STORE'});
+  ensure(buf.byteLength<=maxBytes,'草稿过大，请使用手动导出或移除大文件。');return buf
+ }
+ async function unpack(bytes,local=false){
+  ensure(bytes.byteLength<=limit);
+  const names=vault.safeZip(bytes),z=await JSZip.loadAsync(bytes,{checkCRC32:true});
+  const text=await z.file('workspace.json').async('string'),meta=vault.readJson(await z.file('manifest.json').async('string'));
+  ensure(text.length<2500000&&meta.type==='susu5-input-v1'&&meta.hash===await vault.sha(text));
+  const raw=vault.readJson(text);
+  ensure(raw.schema===meta.type&&['idea','form','opt'].includes(raw.mode)&&Array.isArray(raw.files)&&raw.files.length<=200);
+  const prefs=o=>{ensure(o&&lengthOptions.includes(o.length)&&Object.hasOwn(levels,o.detail)&&str(o.platform).length<=150);
+   return {length:o.length,detail:o.detail,platform:str(o.platform)}};
+  const data={idea:str(raw.idea),mode:raw.mode,card:{},reference:str(raw.reference),role:str(raw.role),limits:str(raw.limits),
+    template:str(raw.template),format:str(raw.format),spec:str(raw.spec),prefs:prefs(raw.prefs),review:raw.review===true,files:[]};
+  if(local){data.localProject=str(raw.localProject);data.localMatter=str(raw.localMatter)}
+  for(const k of keys)if(str(raw.card?.[k]))data.card[k]=raw.card[k];
+  if(raw.mode==='opt')data.opt={extra:str(raw.opt?.extra),material:str(raw.opt?.material),prefs:{...prefs(raw.opt.prefs),format:str(raw.opt.prefs.format)}};
+  let size=0;
+  const ids=new Set();
+  for(const row of raw.files){
+   const f=Object.fromEntries(draftKeys.map(k=>[k,str(row[k])]));
+   ensure(Object.hasOwn(sourceNames,f.type)&&f.name);
+   if(f.url)ensure(parseSourceUrl(f.url,f.type==='chat')?.url===f.url);
+   else if(row.hash){
+    const id=row.hash;
+    ensure(/^[a-f0-9]{64}$/.test(id)&&names.has('attachments/'+id)&&!/[\\/\0]/.test(f.name));
+    const buf=await z.file('attachments/'+id).async('arraybuffer');
+    ensure((size+=buf.byteLength)<=limit&&buf.byteLength===row.bytes&&await vault.sha(buf)===id);
+    ids.add(id);f.bytes=buf.byteLength;f.modified=Number.isSafeInteger(row.modified)?row.modified:0;
+    f.file=new File([buf],f.name,{lastModified:f.modified});
+   }else{ensure(row.missing===true);f.error='缺少原件，请重新添加'}
+   data.files.push(f)
+  }
+  ensure(names.size===ids.size+2);return data
+ }
+
+
+ let initialized=false,ready=false,suspend=false,savePending=false,again=false,slow=null,last='',saved=null,unwritten=false,disabled=false,dirtyBeforeReady=false;
+ const visible=()=>!$('generatorPage').hidden||!$('optimizePage').hidden;
+ function paint(status,msg){
+  for(const b of document.querySelectorAll('.draftMenu')){b.dataset.state=status;b.title=msg;b.setAttribute('aria-label','草稿 · '+msg)}
+ }
+ const maySave=()=>!sessionMode||historySetup&&buddy.mode==='shared'&&$('project').value!==temporary;
+ async function clearSaved(){
+  disabled=true;clearTimeout(slow);slow=null;
+  try{
+   while(savePending)await new Promise(r=>setTimeout(r,30));
+   await vault.draft(null);last='';saved=null;unwritten=false;ready=true;paint('','已清除')
+  }finally{disabled=false}
+ }
+ async function committedOpt(){
+  if(!ready||!maySave()||saved?.mode!=='opt'||saved.idea!==opInput.value)return;
+  try{await clearSaved()}catch{toast('版本已保存，旧草稿未能清除。')}
+ }
+ function restore(d,local=false){
+  suspend=true;
+  try{
+   if(d.mode==='opt'){
+    if(location.hash!=='#/optimize')location.hash='/optimize';
+    opInput.value=d.idea;deskStudio.applyDraftOpt(d.opt);
+   }else{
+    if($('generatorPage').hidden)location.hash='/generator';
+    reset();
+    if(local&&d.localProject&&[...$('project').options].some(o=>o.value===d.localProject)){
+     $('project').value=d.localProject;syncSaveMatter(d.localMatter||'')
+    }
+    uploads=d.files.slice();$('idea').value=d.idea;$('reference').value=d.reference;
+    seed={...d.card};delete seed.context;showFiles();
+    if(d.mode==='form'||d.review){openDirect();for(const k of keys)if(d.card[k])writeDirect(k,d.card[k])}
+    else showStage(0);
+    $('workRole').value=d.role;$('workExtra').value=d.limits;
+    applySettings({place:d.prefs.platform,lengthPreset:d.prefs.length,detail:d.prefs.detail,templateKey:d.template,format:d.format,spec:d.spec});
+    if(d.reference){$('resources').hidden=false;$('attach').setAttribute('aria-expanded','true')}
+    dirty=true;updateForm();deskStudio.refresh()
+   }
+  }finally{suspend=false}
+ }
+ async function persist(){
+  if(savePending){again=true;return}
+  if(!ready||suspend||disabled||!visible()||!maySave())return;
+  const snap=snapshot();
+  if(snap.files.some(f=>f.busy))return;
+  savePending=true;
+  try{
+   const data=snap.data;
+   if(data.mode!=='opt'){
+    data.localProject=$('project').value;data.localMatter=$('saveMatter').value
+   }
+   const active=notEmpty(data)&&!(data.mode!=='opt'&&(state?.phase===3||currentEntry&&!dirty))&&!(data.mode==='opt'&&!$('opResult').hidden);
+   if(!active&&saved&&saved.mode!==data.mode&&(saved.mode==='opt'||data.mode==='opt'))return;
+   const sig=active?JSON.stringify(data):'';
+   if(sig!==last){
+    const payload=active?await pack(snap,max):null;
+    if(!maySave()||disabled)return;
+    await vault.draft(payload);last=sig;saved=active?{...data,files:snap.files}:null
+   }
+   unwritten=false;
+   paint(active?'saved':'',active?'已保存到当前设备':'导入或导出本次需求');
+  }catch(e){
+   paint('fail','草稿未能保存');
+   if(!unwritten)toast(/^[一-龥]/.test(e.message)?e.message:'草稿未保存，请手动导出当前需求。');
+   unwritten=true
+  }finally{savePending=false;if(again){again=false;queueMicrotask(persist)}}
+ }
+ function change(){
+  if(!ready){if(!suspend)dirtyBeforeReady=true;return}
+  if(suspend||!visible()||disabled||!maySave())return;
+  clearTimeout(slow);slow=setTimeout(()=>{slow=null;persist()},150)
+ }
+ function preview(d){
+  const b=panel('导入需求草稿');
+  b.append(make('p','只恢复可编辑的输入和资料，原有历史不变。确认后会替换当前输入。'),
+   make('div',d.idea||d.card.context||d.reference,'draftQuote'),
+   make('p',d.files.length+' 份资料 · '+d.prefs.platform+' · '+promptLimits({lengthPreset:d.prefs.length}).label,'draftMeta'));
+  for(const f of d.files)b.append(make('p',f.name+(f.error?' · '+f.error:''),'draftFiles'));
+  const accept=btn('确认导入',()=>{if(aiActive('generator')||aiActive('optimize'))return toast('请先等待或取消进行中的任务。');
+    closePanel();restore(d);setTimeout(change,180);toast('已载入草稿，请核对后继续。')},'go');accept.id='draftConfirm';
+  const bar=make('div',null,'draftActions');bar.append(btn('取消',closePanel,'outlined'),accept);b.append(bar)
+ }
+ function share(){
+  if(!filled())return toast('请先填写需求。');
+  const snap=snapshot(),b=panel('带上本次需求'),d=snap.data;
+  b.append(make('p','草稿包包含当前输入、输出要求、资料和已添加的原件。项目历史、模型密钥和授权不会导出。'),
+   make('div',d.idea||d.card.context||d.reference,'draftQuote'),
+   make('p','共 '+d.files.length+' 份资料。文件未加密，请妥善保管。','draftMeta'));
+  if(d.files.length)b.append(make('div',d.files.map(f=>f.name).join('、'),'draftFiles'));
+  const msg=make('p','请在另一端打开「生成 → 草稿 → 导入草稿」继续。','flowHint');
+  const send=btn('下载草稿包',async()=>{
+   send.disabled=true;
+   try{const bytes=await pack(snap,limit);downloadFile(bytes,'SUSU5-需求草稿.zip','application/zip');
+    msg.textContent='已生成草稿包。打开本机工作台，在「生成 → 草稿」中导入。'}
+   catch(e){msg.textContent=/^[一-龥]/.test(e.message)?e.message:'打包失败，请检查附件。'}
+   finally{send.disabled=false}
+  },'go');send.id='draftExport';
+  const bar=make('div',null,'draftActions');
+  if(!sessionMode)bar.append(btn('连接客户端',showModelSettings,'outlined'));
+  bar.append(send);b.append(msg,bar)
+ }
+ function menu(){
+  const b=panel('需求草稿');
+  const msg=make('p',maySave()?'自动保留一份本机输入草稿，含资料原件，最多 32 MB。跨端请手动导出草稿包。':'当前保存方式不自动留存草稿。可手动导出本次输入。','flowHint');
+  const file=make('input');file.type='file';file.accept='.zip';file.hidden=true;file.id='draftFile';
+  file.onchange=async()=>{
+   const f=file.files[0];if(!f)return;file.value='';
+   try{ensure(f.size<=limit);const d=await unpack(await f.arrayBuffer());if(b.isConnected&&$('panel').open)preview(d)}
+   catch{msg.textContent='草稿包损坏或格式不符，未更改当前输入。请重新选择 SUSU5 需求草稿包。'}
+  };
+  const bar=make('div',null,'draftActions');
+  bar.append(btn('导入草稿',()=>file.click(),'outlined'),btn('带上本次需求',share,'go'));
+  if(saved)bar.append(btn('查看已存草稿',()=>preview(saved),'outlined'));
+  if((saved||disabled)&&maySave())bar.append(btn('清除已存草稿',async()=>{
+    try{await clearSaved();closePanel();toast('已清除本机草稿，未修改历史。')}
+    catch{msg.textContent='未能清除草稿，请刷新后确认。'}
+   },'accent'));
+  b.append(msg,file,bar)
+ }
+ async function init(){
+  if(initialized)return;initialized=true;
+  sources().catch(()=>{});
+  window.susuDraftChanged=change;
+  document.addEventListener('input',e=>{if(e.target.closest('#generatorPage,#optimizePage'))change()},true);
+  document.addEventListener('change',e=>{if(e.target.closest('#generatorPage,#optimizePage'))change()},true);
+  document.addEventListener('click',e=>{if(e.target.closest('[data-pick],#opClear'))change()},true);
+  window.addEventListener('beforeunload',e=>{
+   if(ready&&maySave()&&(savePending||unwritten||slow&&filled())){e.preventDefault();e.returnValue=''}
+  });
+  if(sessionMode&&(!historySetup||buddy.mode!=='shared'))return;
+  try{
+   const bytes=await vault.draft();
+   if(bytes){
+    const d=await unpack(bytes,true);saved=d;
+    if(!dirtyBeforeReady&&visible()&&!filled()&&maySave()&&(!location.hash.includes('optimize')||d.mode==='opt')){
+     restore(d,true);toast('已恢复上次输入及资料，可从「草稿」导出。')
+    }
+    last=JSON.stringify(d);paint('saved','已保存到当前设备')
+   }
+   ready=true;if(dirtyBeforeReady)change()
+  }catch(e){disabled=true;paint('fail','自动恢复失败，可清除草稿后重试');toast('本机草稿未能读取，原文件已保留。')}
+ }
+ return {init,watch,setup,syncSummary,menu,share,filled,committedOpt}
+})();
+
+
 function startSyncMonitor(){
  checkStudioSync();
  // Keep the local document available while a tab is alive. This never renews
@@ -768,7 +1025,7 @@ function syncProjectLead(){
   syncSaveMatter();
   if($('generatorPage').hidden)return;
   const r=routeModel(),temp=!db||$('project').value===temporary;
-  const privacy=temp?'当前记录仅在本页保留。':'保存的记录留在此浏览器中。';
+  const privacy=temp?'当前记录仅在本页保留。':'记录保存在「设置 → 数据与备份」所示的位置。';
   const model='网页未连接 AI，输入不会发送给模型。';
   $('privacyLine').querySelector('span').textContent=model+' '+privacy;
 }
@@ -911,7 +1168,7 @@ function revisionBanner(entry){
 function backupData(){
   return {format:'susu5-studio-1',catalog,projects,phrases,matters:matters.filter(m=>m.project!==temporary),records:historyList.filter(e=>projectOf(e)!==temporary).map(e=>storedItem('records',e))};
 }
-function readBackup(data){
+function readBackup(data,validateOnly=false){
   const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/i.test(id);
   const strings=(o,keys)=>keys.every(k=>typeof o[k]==='string');
   const verify=value=>{if(!value)throw Error('invalid')};
@@ -920,7 +1177,7 @@ function readBackup(data){
   if(data.matters===undefined)data.matters=[];
   for(const [store,list] of Object.entries(stores)){
     verify(Array.isArray(data[store]));
-    const ids=new Set(list.map(e=>e.id));
+    const ids=new Set(validateOnly?[]:list.map(e=>e.id));
     fresh[store]=data[store].filter(e=>{
       verify(e&&validId(e.id)&&Number.isFinite(e.created));
       if(ids.has(e.id))return false;
@@ -930,7 +1187,7 @@ function readBackup(data){
   const mapped=new Map([[localProject,localProject],...projects.map(p=>[p.id,p.id])]);
   fresh.projects=fresh.projects.filter(p=>{
     verify(typeof p.name==='string'&&p.name.trim()&&p.name.length<=50);
-    const same=projects.find(i=>searchKey(i.name)===searchKey(p.name));
+    const same=!validateOnly&&projects.find(i=>searchKey(i.name)===searchKey(p.name));
     mapped.set(p.id,same?.id||p.id);return !same;
   });
   for(const m of fresh.matters){
@@ -939,7 +1196,7 @@ function readBackup(data){
     verify(!m.preferred||validId(m.preferred));
     verify(!m.legacySeries||validId(m.legacySeries));
     m.project=mapped.get(m.project)||localProject;
-    m.name=uniqueName(m.project,m.name,fresh.matters.slice(0,fresh.matters.indexOf(m)));
+    if(!validateOnly)m.name=uniqueName(m.project,m.name,fresh.matters.slice(0,fresh.matters.indexOf(m)));
   }
   for(const t of fresh.phrases){
     verify(strings(t,['title','text'])&&(t.kind==='link'||t.text.trim()));
@@ -970,37 +1227,1000 @@ function readBackup(data){
   }
   return fresh;
 }
-$('backups').onclick=()=>{
-  const body=panel('备份与恢复');
-  body.append(make('p','备份为本机 JSON 文件，包含项目、事项、常用版本标记、分类与标签、提示词库内容、历史版本、资料文字及链接。原始文件和「仅本次会话」的记录不在备份中。备份未加密，请妥善保管。'));
-  const bar=make('div',null,'dialogBar'),pick=make('input');
-  pick.type='file';pick.accept='.json';pick.hidden=true;pick.id='restoreBackup';
-  const error=make('div','','error');body.append(error,pick,bar);
-  bar.append(btn('导入备份',()=>pick.click(),'outlined'),btn('导出备份',()=>{
-    const day=new Date().toISOString().slice(0,10);
-    downloadFile(JSON.stringify(backupData()),'SUSU5_提示词备份_'+day+'.json','application/json');
-    closePanel();
-  },'outlined blue'));
-  pick.onchange=async()=>{
-    if(!pick.files.length)return;
+// Persistent content belongs to one selected store. No model, inbox or session state travels with it.
+const vault=(()=>{
+ const areas=['projects','matters','records','phrases','catalog'],label='SUSU5提示词工作台';
+ const hash=/^[a-f0-9]{64}$/,backupName=/^(daily|before|move)-\d{8}-\d{13}-[a-f0-9]{64}\.json$/;
+ const utf=new TextEncoder(),decode=b=>new TextDecoder('utf-8',{fatal:true}).decode(b);
+ const sha=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',typeof b==='string'?utf.encode(b):b)),x=>x.toString(16).padStart(2,'0')).join('');
+ const check=(ok,why='备份损坏或格式不受支持，请选择完整的 SUSU5 备份。')=>{if(!ok)throw Error(why)};
+ const readJson=s=>JSON.parse(s,(k,v)=>{check(!['__proto__','constructor','prototype'].includes(k));return v});
+ const message=e=>e.name==='AbortError'?'已取消选择。':e.name==='QuotaExceededError'?'空间不足，请释放磁盘空间或导出后迁移。':/^[\u4e00-\u9fff]/.test(e.message)?e.message:'数据不可用，请检查目录权限、磁盘和备份文件。';
+ const date=()=>{let d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('')};
+ const references=v=>[...v.records.flatMap(x=>x.data.files),...v.phrases.flatMap(t=>t.attachments||[])].filter(f=>f.asset);
+ const assets=v=>[...new Set(references(v).map(f=>f.asset))].sort();
+ const counts=v=>areas.slice(0,4).map(k=>v[k].length);
+ const describe=a=>a[0]+' 个项目 · '+a[1]+' 个事项 · '+a[2]+' 个版本 · '+a[3]+' 条收藏';
+ const rawDB=v=>Object.fromEntries(areas.map(k=>[k,v[k]||[]]));
+ let current,meta,webdb,ready=false,writing=false,dirtySave=false;
+ async function local(op,body,version){
+  const response=await fetch(new URL('vault/'+op,location.href),{method:body===undefined?'GET':'POST',headers:{'X-Studio':'1','X-Studio-Store':current?.id||'',...(historySetup?{'X-SUSU5-Revision':buddy.rev}:{}),...(version?{'X-Studio-Version':version}:{})},credentials:'omit',redirect:'error',cache:'no-store',body});
+  if(!response.ok)throw Error(response.status===409?(await response.text()||'存储发生变化，请刷新。'):'无法访问本机资料库，请重新打开工作台。');
+  return response;
+ }
+ function tabs(root,data){
+  const nav=make('div',null,'diskTabs');
+  const models=btn('模型设置',()=>{if(data){root.classList.remove('webSetup');showModelSettings()}}),storage=btn('数据与备份',()=>{if(data!==true)settings()});
+  const news=btn('更新',()=>{if(data!=='news')hub.settings()});news.id='newsSettings';
+  models.setAttribute('aria-pressed',String(!data));storage.setAttribute('aria-pressed',String(data===true));storage.id='diskSettings';
+  news.setAttribute('aria-pressed',String(data==='news'));
+  nav.append(models,storage,news,btn('皮肤',()=>studioSkin.open()));root.prepend(nav);
+ }
+ function section(body,title){
+  const s=make('section',null,'diskSection');s.append(make('h3',title));body.append(s);return s;
+ }
+ function action(label,fn,primary=false){
+  const b=btn(label,async()=>{
+   if(writing||b.disabled)return;
+   const root=b.closest('.diskPane'),msg=root.querySelector('.diskMsg');
+   msg.textContent='';b.disabled=true;const prev=b.textContent;b.textContent='处理中…';
+   try{await fn(msg)}catch(e){msg.textContent=/^[\u4e00-\u9fff]/.test(e.message)?message(e):'备份包校验失败，未更改现有数据。请重新选择备份文件。';msg.scrollIntoView({block:'nearest'})}
+   finally{b.disabled=false;b.textContent=prev}
+  },'outlined'+(primary?' blue':''));return b;
+ }
+ function panelContent(title,tab=false){
+  const outer=panel(title);outer.classList.remove('webSetup');
+  if(tab)tabs(outer,true);
+  const body=make('div',null,'diskPane'),msg=make('div','','diskMsg');
+  msg.setAttribute('role','alert');body.append(msg);outer.append(body);return body;
+ }
+ function guardAction(){
+  check(!dirtySave,'有尚未保存的修改，请先重试保存。');
+  check(!pendingSaves&&!writing&&![...aiTasks.values()].some(t=>t.running),'任务或保存正在进行，请稍后重试。');
+ }
+ function restart(){
+  const main=document.querySelector('main');
+  main.inert=true;
+   fillLibrary.clear();
+  closePanel();ready=false;db=null;
+  for(const rows of Object.values(stores))rows.splice(0);
+  currentEntry=null;selectedEntry=null;openProjects.clear();activeMatter='';recentView=false;
+  // Rebuild the page even when importing from Settings leaves the current URL unchanged.
+  renderedRoute=null;
+  startStudio();
+ }
+ async function choose(msg,first,importing=false){
+  if(!first)guardAction();
+  if(!await pick()){msg.textContent='已取消，保存位置没有变化。';return}
+  if(first){
+   closePanel();await startStudio();
+   if(importing&&ready)await settings(true);
+   else toast('数据文件夹已就绪，原资料已保留。');
+  }else{await settings();notice('已切换保存位置，原文件夹已保留')}
+ }
+ async function locate(){
+  if(sessionMode){
+   const result=await (await local('locate','choose')).json();
+   if(result.cancelled)return false;
+   if(current?.id&&current.id!==result.id)throw Error('资料库已切换，请刷新后再操作。');
+   current=result;
+  }else{
+   const folder=await window.showDirectoryPicker({mode:'readwrite',id:'susu5-workbench'});
+   const handle=folder.name===label+'-网页版'?folder:await folder.getDirectoryHandle(label+'-网页版');
+   check((await (await webFile(handle,'web.id')).text())===current.id,'这里没有找到原资料库。');
+   validate(readJson(await (await webFile(handle,'workspace.json')).text()),true);
+   const saved=await state('location');
+   check(saved.id===current.id&&saved.epoch===current.epoch,'请刷新页面后重试。');
+   const next={...saved,handle,dir:folder.name===handle.name?handle.name:folder.name+' / '+handle.name};
+   await state('location',next);current=next;
+  }
+  return true;
+ }
+ function onboarding(error){
+  const body=panelContent(error?'重新连接资料库':'选择数据保存位置');
+  const canPick=sessionMode||!!window.showDirectoryPicker;
+  const line=make('p',error?message(error):canPick?'正式保存的提示词、收藏和附件原件会放在你选择的文件夹中。':'当前浏览器不支持直接写入文件夹。你可以使用浏览器存储，并随时下载完整备份。');
+  body.append(line);
+  if(!error&&current?.counts?.some(Boolean)){
+   const old=section(body,'已找到本机资料');
+   old.append(make('p',describe(current.counts)),make('p','选择后先备份、再迁移。原来的资料会保留。','diskHint'));
+  }
+  if(error){
+   if(!sessionMode&&current?.handle)body.append(action('重新授权原文件夹',async()=>{
+    check(await current.handle.requestPermission({mode:'readwrite'})==='granted','需要读写权限才能继续。');closePanel();await startStudio();
+   },true));
+   body.append(action('重新检查',async()=>{closePanel();await startStudio()}));
+   if(sessionMode||current?.handle)body.append(action('重新选择原文件夹',async()=>{if(await locate()){closePanel();await startStudio()}}));
+  }else{
+   if(canPick){
+    body.append(make('p','系统会在所选位置创建「'+label+(sessionMode?'':'-网页版')+'」。','diskHint'));
+    const b=action('选择文件夹',m=>choose(m,true),true);b.id='chooseDisk';body.append(b);
+    body.append(action('换电脑？选择文件夹后导入备份',m=>choose(m,true,true)));
+   }
+   if(!sessionMode)body.append(action('使用浏览器存储',async()=>{
+    await state('location',{id:'browser',days:7,dir:''});closePanel();await startStudio();
+   },!canPick));
+  }
+  body.append(make('p','在「设置 → 数据与备份」中可以更改位置或导出备份。','diskHint'));
+  if(!sessionMode&&!error){
+    const note=make('p','想连接 AI 客户端？','diskHint');
+    const link=make('a','使用说明与下载');link.href='/downloads/';link.target='_blank';link.rel='noopener';link.style.color='inherit';link.style.textDecoration='underline';
+    note.append(link);body.append(note);
+  }
+  $('panel').addEventListener('close',()=>{
+   if(!ready){
+    const n=$('storeAlert');n.hidden=false;n.replaceChildren(make('span','资料库尚未打开。 '),btn('继续设置',()=>startStudio(),'accent'));
+    document.querySelector('main').inert=false;
+    for(const part of document.querySelectorAll('main > :not(#storeAlert)'))if(!part.contains(n))part.inert=true;
+   }
+  },{once:true});
+ }
+ let opening=false;
+ async function open(){
+  if(opening||ready)return;
+  opening=true;
+  try{
+   if(sessionMode){
+    current=await info();
+    if(!current.dir){onboarding();return}
+   }else{
+    webdb??=await openStore('SUSU5.promptStudio.susu5.web',3,areas);
+    meta??=await openStore(webdb.name+'.storage',1,['state']);
+    const selected=await state('location');
+    current=selected||{id:'browser',days:7,dir:''};
+    current=await info();
+    if(!selected){onboarding();return}
+   }
+   const raw=await readText(),v=readJson(raw);
+   check(v&&['projects','phrases','records'].every(k=>Array.isArray(v[k])),'资料库结构异常，已暂停写入。');
+   validate(v,true);
+   ready=true;$('storeAlert').hidden=true;hub.start();
+   for(const part of document.querySelectorAll('main > [inert]'))part.inert=false;
+   return Object.entries(v);
+  }catch(e){onboarding(e);return}
+  finally{opening=false}
+ }
+ function preview(source,expected){
+  const body=panelContent('确认导入备份'),v=source.v;
+  body.append(make('p',describe(counts(v))),make('p',assets(v).length+' 份附件原件'+(source.created?' · '+new Date(source.created).toLocaleString():'')+(source.legacy?' · 旧版 JSON 只含文字及资料信息。':''),'diskHint'));
+  const group=section(body,'恢复方式');
+  const modes=[['merge','合并到现有数据','保留当前内容，跳过相同的记录。'],['replace','完整恢复','替换当前资料库。写入前会保留一份可恢复的快照。']];
+  let method='merge';
+  for(const [code,name,detail] of modes){
+   const opt=make('label',null,'diskOption'),input=make('input');input.type='radio';input.name='restoreMode';input.value=code;input.checked=code===method;
+   input.onchange=()=>{method=code;submit.textContent=method==='merge'?'确认合并':'确认替换并恢复'};
+   opt.append(input,make('span',name),make('small',detail));group.append(opt);
+  }
+  const submit=action('确认合并',async msg=>{
+   guardAction();
+   check(!hasDraft()&&!$('opInput')?.value?.trim(),'请先保存或清空当前草稿，再恢复备份。');
+   writing=true;
+   const dlg=$('panel');dlg.inert=true;
+   try{
+    const changed=await pendingSave(restore(source,method,expected));
+    if(changed){restart();toast('已恢复并核对数据。')}else{closePanel();toast('没有新增内容，已跳过重复记录。')}
+   }finally{writing=false;dlg.inert=false}
+  },true);submit.id='confirmRestore';
+  body.append(action('返回',()=>settings()),submit);
+ }
+ async function settings(importing=false){
+  if(!ready)return onboarding(current?.dir?Error('请先连接原数据文件夹。'):null);
+  const body=panelContent('设置',true),msg=body.querySelector('.diskMsg');
+  try{
+   await saves;
+   const latest=await info();if(!body.isConnected)return;
+   check(current.id===latest.id,'请刷新后使用已切换的资料库。');current=latest;
+   const folder=section(body,'数据保存位置');
+   folder.append(make('p',current.dir||'当前浏览器 · 清除网站数据前请先导出备份','diskPath'),make('p',describe(current.counts)+' · '+fileSize(current.bytes)+' 数据库','diskHint'));
+   if(sessionMode||window.showDirectoryPicker){
+    const change=action(current.dir?'更改位置':'选择文件夹',m=>choose(m,false));change.id='changeDisk';folder.append(change);
+   }
+   const daily=section(body,'自动备份'),days=make('select');days.setAttribute('aria-label','保留每日备份');days.id='backupDays';
+   for(const n of [7,14,30,0])days.add(new Option(n?'保留最近 '+n+' 个备份日':'关闭每日备份',String(n)));
+   days.value=String(current.days);daily.append(days,make('p','每天首次修改前保留一份快照。迁移、删除及导入前的保护副本单独保留。','diskHint'));
+   days.onchange=async()=>{
+    const value=Number(days.value);days.disabled=true;
     try{
-      const data=JSON.parse(await pick.files[0].text()),fresh=readBackup(data);
-      const next=restoreCatalog(data.catalog,fresh.phrases);
-      const changes=Object.entries(fresh).flatMap(([k,items])=>items.map(e=>[k,e]));
-      if(next)changes.push(['catalog',next]);
-      if(!changes.length){error.textContent='没有新记录，已有内容已跳过。';return}
-      confirmChange('将新增 '+fresh.projects.length+' 个项目、'+fresh.phrases.length+' 条收藏和 '+fresh.records.length+' 条历史。'+(next?'同时导入分类与标签。':'')+'已有记录会保留。',async()=>{
-        const saved=await commit(changes);if(next)applyCatalog(next);
-        for(const [k,list] of Object.entries(fresh)){
-          for(const item of list)stores[k].push(item);
-          stores[k].sort((a,b)=>b.created-a.created);
-        }
-        refreshProjects();toast(saved?'备份已导入':'备份已导入当前页面，尚未写入本机。');
-      });
-    }catch{error.textContent='无法读取，请选择本工具导出的有效 JSON 备份。'}
-    finally{pick.value=''}
-  };
-};
+     guardAction();
+     if(sessionMode)current=await (await local('days',String(value))).json();
+     else await serial(async()=>{await webGuard();await state('location',{...(await state('location')),days:value});current.days=value});
+     notice('备份设置已保存');
+    }catch(e){days.value=String(current.days);msg.textContent=message(e)}
+    finally{days.disabled=false}
+   };
+   if(current.history.length){
+    const list=make('details',null,'diskList');list.append(make('summary','查看本地快照 · '+current.history.length));
+    for(const name of current.history){
+     const [kind,,time]=name.split('-'),row=make('div',null,'diskRow');
+     row.append(make('span',({daily:'每日',move:'迁移前',before:'操作前'})[kind]+' · '+new Date(+time).toLocaleString()),action('恢复',async()=>{
+      guardAction();const v=validate(readJson(await readSnapshot(name)),true);
+      for(const h of assets(v))await asset(h);
+      preview({v,created:+time},current.sha);
+     }));list.append(row);
+    }
+    daily.append(list);
+   }
+   const archive=section(body,'换机与恢复');
+   archive.append(make('p','ZIP 包含项目、版本、收藏、分类和已保存的附件原件。备份未加密，请妥善保管。','diskHint'));
+   const file=make('input');file.type='file';file.id='restoreBackup';file.accept='.zip,.json';file.hidden=true;
+   const out=action('导出完整备份包',async()=>{
+    guardAction();await pack();toast('完整备份已生成，请查看下载。');
+   },true);out.id='exportZip';
+   const load=action('导入备份包',()=>file.click());load.id='chooseBackup';
+   file.onchange=async()=>{
+    const selected=file.files[0];if(!selected)return;
+    file.value='';msg.textContent='正在核对备份和附件…';load.disabled=true;
+    try{guardAction();const source=await unpack(selected);if(body.isConnected)preview(source,current.sha)}
+    catch(e){msg.textContent=message(e);msg.scrollIntoView({block:'nearest'})}
+    finally{load.disabled=false}
+   };
+   archive.append(out,load,file);
+   const legacy=action('导出旧版 JSON（不含原件）',async()=>{
+    guardAction();const v=readJson(await readText());
+    for(const f of references(v))delete f.asset;
+    for(const t of v.phrases)delete t.attachments;
+    downloadFile(JSON.stringify({...v,format:'susu5-studio-1',catalog:v.catalog[0]}),'SUSU5-'+date()+'.json','application/json');
+   });legacy.className='accent diskFile';archive.append(legacy);
+   if(importing){load.focus();msg.textContent='请选择从原电脑导出的 ZIP 或 JSON。'}
+  }catch(e){msg.textContent=message(e);body.append(action('重新检查',()=>settings()))}
+ }
+ function openStore(name,version,names){
+  return new Promise((ok,fail)=>{
+   const r=indexedDB.open(name,version);
+   r.onupgradeneeded=()=>{for(const k of names)if(!r.result.objectStoreNames.contains(k))r.result.createObjectStore(k,k==='state'?undefined:{keyPath:'id'})};
+   r.onerror=r.onblocked=()=>fail(r.error||Error('请关闭其他窗口再重试。'));
+   r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};
+  });
+ }
+ function transaction(base,names,write,start){
+  return new Promise((ok,fail)=>{
+   const tx=base.transaction(names,write?'readwrite':'readonly');
+   let result;
+   tx.oncomplete=()=>ok(result?.());tx.onabort=()=>fail(tx.error||Error('保存失败。'));
+   try{result=start(tx)}catch(e){tx.abort();fail(e)}
+  });
+ }
+ function state(k,v){
+  return transaction(meta,['state'],v!==undefined,tx=>{
+   const s=tx.objectStore('state'),r=v===undefined?s.get(k):v===null?s.delete(k):s.put(v,k);return ()=>r.result;
+  });
+ }
+ const allKeys=()=>transaction(meta,['state'],false,tx=>{const r=tx.objectStore('state').getAllKeys();return ()=>r.result});
+ const serial=fn=>navigator.locks?navigator.locks.request('SUSU5-storage-'+webdb.name,fn):fn();
+ async function browserText(){
+  return transaction(webdb,areas,false,tx=>{
+   const reads=areas.map(k=>[k,tx.objectStore(k).getAll()]);
+   return ()=>JSON.stringify(Object.fromEntries(reads.map(([k,r])=>[k,r.result])));
+  });
+ }
+ async function webFile(dir,name){return (await dir.getFileHandle(name)).getFile()}
+ async function putFile(dir,name,b){
+  const handle=await dir.getFileHandle(name,{create:true}),w=await handle.createWritable();
+  try{await w.write(b);await w.close()}catch(e){await w.abort().catch(()=>{});throw e}
+ }
+ async function webGuard(){
+  const saved=await state('location');
+  check((saved?.id||'browser')===current.id&&saved?.epoch===current.epoch,'资料库已切换或恢复，请刷新页面。');
+  if(saved)current.days=saved.days;
+  if(current.handle){
+   check(await current.handle.queryPermission({mode:'readwrite'})==='granted','请重新授权原数据文件夹。');
+   check((await (await webFile(current.handle,'web.id')).text())===current.id,'原文件夹不可用，请重新授权。');
+  }
+ }
+ async function readText(){
+  if(sessionMode)return (await local('raw')).text();
+  await webGuard();
+  return current.handle?(await webFile(current.handle,'workspace.json')).text():browserText();
+ }
+ async function webNames(){
+  if(!current.handle)return (await allKeys()).filter(n=>backupName.test(n));
+  const names=[];for await(const n of (await current.handle.getDirectoryHandle('backups')).keys())if(backupName.test(n))names.push(n);return names;
+ }
+ async function info(){
+  if(sessionMode)return (await local('info')).json();
+  const raw=await readText(),v=readJson(raw);
+  return {...current,counts:counts(v),bytes:utf.encode(raw).length,sha:await sha(raw),history:(await webNames()).sort((a,b)=>b.split('-')[2]-a.split('-')[2])};
+ }
+ async function snapshot(raw,kind,where=current){
+  const d=date(),daily=kind==='daily',names=daily?(await webNames()).filter(n=>n.startsWith('daily-')).sort().reverse():[];
+  if(daily&&(!where.days||names.some(n=>n.startsWith('daily-'+d+'-'))))return;
+  const key=[kind,d,Date.now(),await sha(raw)].join('-')+'.json';
+  const folder=where.handle&&await where.handle.getDirectoryHandle('backups');
+  if(folder){await putFile(folder,key,raw);check((await (await webFile(folder,key)).text())===raw)}
+  else await state(key,raw);
+  if(daily)for(const n of names.slice(where.days-1))await (folder?folder.removeEntry(n):state(n,null)).catch(()=>{});
+ }
+ async function readSnapshot(n){
+  check(backupName.test(n));
+  const raw=sessionMode?await (await local('snap/'+n)).text():current.handle?await (await webFile(await current.handle.getDirectoryHandle('backups'),n)).text():await state(n);
+  check(await sha(raw)===n.slice(-69,-5),'快照校验失败。');return raw;
+ }
+ async function webSet(v){
+  if(current.handle)await putFile(current.handle,'workspace.json',JSON.stringify(v));
+  else await transaction(webdb,areas,true,tx=>{
+   for(const k of areas){const s=tx.objectStore(k);s.clear();for(const row of v[k])s.put(row)}
+  });
+ }
+ async function asset(h,bytes,where=current){
+  check(hash.test(h));
+  if(bytes)check(await sha(bytes)===h,'附件校验失败。');
+  let data;
+  if(sessionMode){
+   const r=await local('asset/'+h,bytes);if(bytes)return;
+   data=await r.arrayBuffer();
+  }else if(where.handle){
+   const d=await where.handle.getDirectoryHandle('attachments');
+   if(bytes)await putFile(d,h,bytes);
+   data=await (await webFile(d,h)).arrayBuffer();
+  }else{
+   if(bytes)await state('asset-'+h,bytes);
+   data=await state('asset-'+h);
+  }
+  check(data&&await sha(data)===h,'找不到附件原件，或文件内容已损坏。');return data;
+ }
+ async function webMove(folder){
+  return serial(async()=>{
+   await webGuard();
+   const handle=folder.name===label+'-网页版'?folder:await folder.getDirectoryHandle(label+'-网页版',{create:true});
+   if(current.handle&&await handle.isSameEntry(current.handle))return;
+   if(current.handle)check(!(await current.handle.resolve(handle)),'请在原资料库外选择文件夹。');
+   for await(const n of handle.keys())throw Error('目标位置已有数据，请选择空文件夹。');
+   const raw=await readText(),v=readJson(raw);validate(v);
+   const newLoc={handle,dir:folder.name===handle.name?handle.name:folder.name+' / '+handle.name,id:uid(),days:current.days};
+   await snapshot(raw,'move');
+   const d=await handle.getDirectoryHandle('backups',{create:true});await handle.getDirectoryHandle('attachments',{create:true});
+   const needed=new Set(assets(v));
+   for(const n of await webNames()){
+    const saved=await readSnapshot(n);
+    for(const h of assets(readJson(saved)))needed.add(h);
+    await putFile(d,n,saved);
+   }
+   for(const h of needed)await asset(h,await asset(h),newLoc);
+   await putFile(handle,'workspace.json',raw);check((await (await webFile(handle,'workspace.json')).text())===raw);
+   await putFile(handle,'web.id',newLoc.id);
+   check(raw===await readText(),'迁移时原数据发生变化，请重新选择。');
+   await state('location',newLoc);current=newLoc;
+  });
+ }
+ async function pick(){
+  if(sessionMode){
+   const result=await (await local('pick','choose')).json();
+   if(result.cancelled)return false;
+   current=result;
+  }else{
+   const d=await window.showDirectoryPicker({mode:'readwrite',id:'susu5-workbench'});
+   await webMove(d);
+  }
+  return true;
+ }
+ async function webWrite(changes,replace,expected){
+  return serial(async()=>{
+   const raw=await readText(),v=readJson(raw);
+   if(expected)check(expected===await sha(raw),'预览后数据有变化，请重新导入。');
+   await snapshot(raw,replace||changes.some(([,x])=>typeof x==='string')?'before':'daily');
+   const assigned=[];
+   if(!replace)for(const [k,item] of changes){
+    const id=typeof item==='string'?item:item.id,old=v[k].find(row=>row.id===id);
+    if(k==='matters'&&old&&typeof item!=='string')item.high=Math.max(old.high,item.high);
+    if(k==='records'&&typeof item!=='string'&&!old&&v.records.some(r=>r.matter===item.matter&&r.version===item.version)){
+     const m=v.matters.find(m=>m.id===item.matter);check(m);
+     item.version=item.prompt.version=++m.high;assigned.push([id,item.version]);
+    }
+    v[k]=v[k].filter(row=>row.id!==id);
+    if(typeof item!=='string')v[k].push(item);
+   }
+   await webGuard();
+   if(replace){
+    const epoch=uid();await state('location',{...(await state('location')),epoch});current.epoch=epoch;
+   }
+   await webSet(replace||v);return assigned;
+  });
+ }
+ function strip(changes){
+  return changes.map(([k,x])=>{
+   if(typeof x==='string')return [k,x];
+   const y=storedItem(k,x);
+   if(k==='phrases'&&y.attachments)return [k,{...y,attachments:y.attachments.map(({file,...f})=>f)}];
+   return [k,y];
+  });
+ }
+ const waiting=[];
+ function preventLoss(e){if(dirtySave){e.preventDefault();e.returnValue=''}}
+ function failSave(e){
+  dirtySave=true;window.addEventListener('beforeunload',preventLoss);
+  const n=$('storeAlert');n.hidden=false;
+  const retry=btn('重试保存',()=>flush(), 'accent');retry.id='retryDisk';
+  n.replaceChildren(make('span','保存失败，修改仍在此页面。'+message(e)+' '),retry);
+  if(sessionMode||current.handle)n.append(btn('重新选择原文件夹',async()=>{
+   try{if(await locate())await flush()}catch(err){failSave(err)}
+  },'accent'));
+  notice('尚未保存',true);
+ }
+ function flush(){
+  saves=pendingSave(saves.then(async()=>{
+   while(waiting.length){const stored=await waiting[0]();waiting.shift();stored?.()}
+   if(dirtySave){$('storeAlert').hidden=true;dirtySave=false;window.removeEventListener('beforeunload',preventLoss)}
+   notice('已保存到'+(current.dir?'本地文件夹':'浏览器'));return true;
+  }).catch(e=>{failSave(e);return false}));
+  return saves;
+ }
+ function commit(changes,onStored){
+  if(!changes.length)return Promise.resolve(true);
+  if(!db||writing){storageProblem('更改尚未写入，请检查保存位置。');return Promise.resolve(false)}
+  const rows=structuredClone(changes);
+  waiting.push(async()=>{
+   for(let i=0;i<rows.length;i++){
+    const [k,item]=rows[i];if(typeof item==='string')continue;
+    const fs=k==='records'?item.data.files:item.attachments||[];
+    for(const [j,f] of fs.entries())if(f.file instanceof Blob){
+     const bytes=await f.file.arrayBuffer(),h=await sha(bytes);await asset(h,bytes);
+     f.asset=h;f.mime=f.file.type;
+     const orig=(k==='records'?changes[i][1].data.files:changes[i][1].attachments)[j];
+     if(orig){orig.asset=h;orig.mime=f.mime}
+    }
+   }
+   const clean=strip(rows);
+   let assigned=[];
+   if(sessionMode){
+    const res=await sessionFetch('workspace',JSON.stringify(clean));
+    if(res.headers.get('content-type')?.includes('application/json'))assigned=(await res.json()).assigned||[];
+   }else assigned=await webWrite(clean);
+   for(const [id,version] of assigned){
+    const e=historyList.find(x=>x.id===id);if(!e)continue;
+    e.version=e.prompt.version=version;const m=getMatter(e.matter);if(m)m.high=Math.max(m.high,version);
+   }
+   if(assigned.length)refreshProjects();
+   return onStored;
+  });
+  return flush();
+ }
+ function notice(msg,fail=false){
+  let n=$('diskNotice');
+  if(!n){n=make('div');n.id='diskNotice';n.setAttribute('role','status');document.body.append(n)}
+  n.textContent=msg;n.hidden=false;n.classList.toggle('diskWarn',fail);clearTimeout(n.timer);
+  if(!fail)n.timer=setTimeout(()=>n.hidden=true,2400);
+ }
+ function attachButtons(body,items,entry){
+  for(const f of items||[]){
+   if(f.url)continue;
+   if(f.asset||f.file){
+    const get=btn('下载原件 · '+f.name,async()=>{
+     try{downloadFile(f.file||await asset(f.asset),f.name.replace(/[\\/:*?"<>|]/g,'_'),'application/octet-stream')}
+     catch(e){toast(message(e))}
+    },'accent diskFile');body.append(get);
+   }else if(entry&&projectOf(entry)!==temporary){
+    const pick=make('input');pick.type='file';pick.hidden=true;
+    pick.onchange=async()=>{
+     const file=pick.files[0];if(!file)return;
+     if(file.name!==f.name||(Number.isFinite(f.bytes)&&file.size!==f.bytes))return toast('请选择同名、同大小的原件。');
+     const next={...entry,data:{...entry.data,files:entry.data.files.map(x=>x===f?{...f,file}:x)}};
+     if(await commit([['records',next]])){entry.data=next.data;materialList(next.data);toast('已补充原件')}
+    };
+    body.append(pick,btn('补充缺失原件 · '+f.name,()=>pick.click(),'accent diskFile'));
+   }
+  }
+ }
+ async function media(f){
+  try{
+   if(f.asset&&!f.file)f.file=new File([await asset(f.asset)],f.name,{type:f.mime||'',lastModified:f.modified});
+   inspectMedia(f);
+  }catch(e){toast(message(e))}
+ }
+ function validate(v,legacy=false){
+  check(v&&typeof v==='object'&&Object.keys(v).every(k=>areas.includes(k)));
+  v.matters??=[];v.catalog??=[];
+  for(const k of areas){
+   check(Array.isArray(v[k])&&new Set(v[k].map(r=>r.id)).size===v[k].length);
+  }
+  const projectIds=new Set([localProject,...v.projects.map(x=>x.id)]),byId=new Map(v.matters.map(x=>[x.id,x]));
+  const owners=new Map(v.records.map(x=>[x.id,x.matter])),used=new Set();
+  for(const m of v.matters)check(projectIds.has(m.project)&&(!m.preferred||owners.get(m.preferred)===m.id));
+  for(const e of v.records){
+   check(projectIds.has(e.data.project||localProject)&&e.data.project!==temporary);
+   if(e.matter){
+    const m=byId.get(e.matter),pin=e.matter+'/'+e.version;
+    check(m&&m.project===(e.data.project||localProject)&&m.high>=e.version&&!used.has(pin));used.add(pin);
+   }else check(legacy||!v.matters.length);
+   check(e.parentId!==e.id);
+  }
+  for(const t of v.phrases){
+   check(!t.builtin&&projectIds.has(t.project||localProject)&&Array.isArray(t.attachments||[]));
+   if(t.lastUsedAt!==undefined)check(Number.isSafeInteger(t.lastUsedAt)&&t.lastUsedAt>0);
+   if(t.communityId!==undefined)check(typeof t.communityId==='string'&&/^[a-z][a-z0-9-]{0,62}$/.test(t.communityId)&&Number.isSafeInteger(t.communityVersion)&&t.communityVersion>0);
+   for(const f of t.attachments||[])check(typeof f.name==='string'&&!!f.asset);
+  }
+  for(const f of references(v))check(hash.test(f.asset)&&typeof f.asset==='string');
+  check(v.catalog.length<=1);if(v.catalog.length)checkCatalog(v.catalog[0]);
+  // Reuse every existing field, URL and type check against an empty destination.
+  readBackup({format:'susu5-studio-1',...structuredClone(v)},true);
+  return v;
+ }
+ function merge(existing,added){
+  const v=structuredClone(existing),src=structuredClone(added);
+  const proj=new Map([[localProject,localProject]]),matter=new Map(),rec=new Map();
+  for(const p of src.projects){
+   const found=v.projects.find(x=>x.id===p.id)||v.projects.find(x=>sameLabel(x.name,p.name));
+   if(!found)v.projects.push(p);proj.set(p.id,found?.id||p.id);
+  }
+  const prefs=[];
+  for(const m of src.matters){
+   m.project=proj.get(m.project)||localProject;
+   let found=v.matters.find(x=>x.id===m.id)||v.matters.find(x=>x.project===m.project&&sameLabel(x.name,m.name));
+   if(!found){found={...m,preferred:''};v.matters.push(found)}
+   if(!found.preferred&&m.preferred)prefs.push([found,m.preferred]);
+   found.high=Math.max(found.high,m.high);matter.set(m.id,found);
+  }
+  // IDs identify immutable versions. Keep intentional repeated versions of the same prompt.
+  const known=new Map(v.records.map(x=>[x.id,x])),arrivals=[];
+  for(const e of src.records.sort((a,b)=>a.created-b.created||a.version-b.version)){
+   const m=matter.get(e.matter),prior=known.get(e.id);
+   if(prior){
+    check(prior.prompt.text===e.prompt.text,'同一版本编号存在不同正文，已停止合并。请先导出当前资料库。');
+    rec.set(e.id,prior);continue;
+   }
+   e.data.project=m?.project||proj.get(e.data.project)||localProject;
+   if(m){
+    const same=v.records.find(x=>x.matter===m.id&&x.version===e.version);
+    if(same&&same.prompt.text===e.prompt.text&&same.created===e.created){rec.set(e.id,same);continue}
+    if(same){e.origin=[e.origin,'原编号 V'+e.version].filter(Boolean).join(' · ');e.version=e.prompt.version=++m.high}
+    if(e.matter!==m.id){e.matter=m.id;e.data.saveMatter=m.id}
+   }
+   v.records.push(e);rec.set(e.id,e);arrivals.push(e);
+  }
+  for(const e of arrivals)if(rec.has(e.parentId)){
+   const parent=rec.get(e.parentId);e.parentId=parent.id;e.from=parent.version;
+  }
+  for(const [m,id] of prefs)if(rec.get(id)?.matter===m.id)m.preferred=rec.get(id).id;
+  for(const t of src.phrases){
+   const existing=v.phrases.find(x=>x.id===t.id);
+   if(existing){
+    check(existing.text===t.text&&(existing.url||'')===(t.url||''),'同一收藏存在不同内容，已停止合并。请先导出当前资料库。');
+    if((t.lastUsedAt||0)>(existing.lastUsedAt||0))existing.lastUsedAt=t.lastUsedAt;
+    continue;
+   }
+   if(t.project)t.project=proj.get(t.project)||localProject;
+   // Copies independently collected in two workspaces may have distinct entry IDs.
+   // Never fold edited entries, different projects, tags, attachments or personal templates.
+   if(t.sceneCard?.source){
+    const twin=v.phrases.find(x=>sceneDesk.sameOriginal(x,t));
+    if(twin){
+     twin.favorite=twin.favorite!==false||t.favorite!==false;
+     twin.pinned=!!(twin.pinned||t.pinned);
+     if((t.lastUsedAt||0)>(twin.lastUsedAt||0))twin.lastUsedAt=t.lastUsedAt;
+     continue;
+    }
+   }
+   v.phrases.push(t);
+  }
+  if(!v.catalog.length&&src.catalog.length)v.catalog=src.catalog;
+  else if(src.catalog.length&&JSON.stringify(v.catalog)!==JSON.stringify(src.catalog))
+   v.catalog=[includeTopics(v.catalog[0],src.catalog[0].groups.map(g=>({category:g.name,tags:g.tags})))];
+  for(const [id,at] of Object.entries(src.catalog[0]?.communityRecent||{})){
+   const recent=v.catalog[0].communityRecent??={};recent[id]=Math.max(recent[id]||0,at);
+  }
+  return validate(v,true);
+ }
+ const format='susu5-studio-portable',maxZip=1024*1024*1024;
+ async function pack(){
+  const raw=await readText(),v=validate(readJson(raw),true),zip=new JSZip();
+  const files=assets(v);
+  let size=utf.encode(raw).length;
+  for(const h of files){
+   const bytes=await asset(h);size+=bytes.byteLength;check(size<maxZip-1048576,'完整包超过 1 GB，请保留数据文件夹副本。');
+   zip.file('attachments/'+h,bytes,{createFolders:false});
+  }
+  const manifest={format,version:1,created:new Date().toISOString(),sha256:await sha(raw),counts:counts(v),files};
+  zip.file('workspace.json',raw);zip.file('manifest.json',JSON.stringify(manifest));
+  const out=await zip.generateAsync({type:'blob',compression:'STORE'});
+  check(out.size<=maxZip,'完整包超过 1 GB，请保留数据文件夹副本。');
+  downloadFile(out,'SUSU5-工作台-'+date()+'-'+Date.now()+'.zip','application/zip');
+ }
+ function safeZip(buf){
+  // The portable format is STORE only. Bound the central directory and entries before decoding.
+  const q=new DataView(buf),u16=i=>q.getUint16(i,true),u32=i=>q.getUint32(i,true),end=buf.byteLength-22;
+  check(end>=0&&u32(end)===0x06054b50&&u16(end+20)===0&&u32(end+4)===0);
+  const num=u16(end+10),names=new Set();
+  let i=u32(end+16),offset=0;
+  check(num>=2&&num<=20000&&i+u32(end+12)===end&&u16(end+8)===num);
+  for(let j=0;j<num;j++){
+   check(u32(i)===0x02014b50&&u16(i+10)===0&&u16(i+8)===0&&u32(i+20)===u32(i+24));
+   const n=u16(i+28),key=decode(new Uint8Array(buf,i+46,n)),p=u32(i+42);
+   check(!names.has(key)&&/^(workspace\.json|manifest\.json|attachments\/[a-f0-9]{64})$/.test(key));
+   check(p===offset&&u32(p)===0x04034b50&&u16(p+8)===0&&u16(p+6)===0&&u16(p+26)===n&&decode(new Uint8Array(buf,p+30,n))===key);
+   check(u32(p+18)===u32(i+20)&&u32(p+22)===u32(i+20));
+   if(key==='manifest.json')check(u32(i+20)<2000000);
+   if(key==='workspace.json')check(u32(i+20)<=268435456);
+   names.add(key);offset=p+30+n+u16(p+28)+u32(i+20);
+   i+=46+n+u16(i+30)+u16(i+32);
+  }
+  check(i===end&&offset===u32(end+16)&&names.has('workspace.json')&&names.has('manifest.json'));
+  return names;
+ }
+ async function unpack(file){
+  check(file.size<=maxZip,'备份包超过 1 GB，无法载入。');
+  if(/\.json$/i.test(file.name)){
+   const legacy=readJson(await file.text());check(legacy.format==='susu5-studio-1'&&['records','phrases','projects'].every(k=>Array.isArray(legacy[k])));
+   const v=rawDB({...legacy,catalog:legacy.catalog?[legacy.catalog]:[]});
+   for(const e of v.records)for(const f of e.data.files){delete f.file;delete f.html;delete f.original;delete f.asset}
+   for(const x of v.phrases)delete x.attachments;
+   return {v:validate(v,true),legacy:true};
+  }
+  const bytes=await file.arrayBuffer(),names=safeZip(bytes),zip=await JSZip.loadAsync(bytes,{checkCRC32:true});
+  const get=name=>zip.file(name).async('uint8array');
+  const manifest=readJson(decode(await get('manifest.json'))),raw=await get('workspace.json');
+  check(manifest.format===format&&manifest.version===1&&manifest.sha256===await sha(raw)&&Number.isFinite(Date.parse(manifest.created)));
+  const v=validate(readJson(decode(raw)),true),files=assets(v);
+  check(JSON.stringify(counts(v))===JSON.stringify(manifest.counts)&&JSON.stringify(files)===JSON.stringify(manifest.files)&&names.size===files.length+2);
+  for(const h of files)check(names.has('attachments/'+h)&&await sha(await get('attachments/'+h))===h,'备份中的附件校验失败。');
+  return {v,get,created:manifest.created};
+ }
+ async function restore(source,mode,expected){
+  const before=await readText();
+  check(await sha(before)===expected,'预览后资料库有变化，请重新导入。');
+  const next=mode==='merge'?merge(readJson(before),source.v):source.v;
+  const raw=JSON.stringify(next);check(utf.encode(raw).length<=268435456,'数据库大于 256 MB，无法导入。');
+  for(const h of assets(next)){
+   if(source.get&&assets(source.v).includes(h))await asset(h,await source.get('attachments/'+h));
+   else await asset(h);
+  }
+  if(raw===before)return false;
+  if(sessionMode)current=await (await local('restore',raw,expected)).json();
+  else await webWrite([],next,expected);
+  const verify=readJson(await readText());
+  for(const k of areas){
+   const key=x=>x.id,byId=new Map(verify[k].map(x=>[key(x),x]));
+   check(next[k].length===byId.size&&next[k].every(x=>JSON.stringify(byId.get(key(x)))===JSON.stringify(x)),'写入后数据发生变化，请重新打开核对。');
+  }
+  return true;
+ }
+ let draftVersion;
+ async function draft(value){
+  const writing=value!==undefined;
+  if(sessionMode){
+   if(!writing){
+    const bytes=await (await local('draft')).arrayBuffer();
+    draftVersion=await sha(bytes);return bytes.byteLength?bytes:null;
+   }
+   check(draftVersion,'请先读取已有草稿。');
+   draftVersion=(await (await local('draft',value||new Uint8Array(),draftVersion)).json()).version;
+   return;
+  }
+  return serial(async()=>{
+   await webGuard();
+   const key='input-draft-'+current.id;
+   const read=async()=>{
+    if(!current.handle)return await state(key)||null;
+    try{return await (await webFile(current.handle,'draft-web.zip')).arrayBuffer()}
+    catch(e){if(e.name!=='NotFoundError')throw e;return null}
+   };
+   const prior=await read(),stamp=await sha(prior||new ArrayBuffer(0));
+   if(!writing){draftVersion=stamp;return prior}
+   check(stamp===draftVersion,'其他窗口已更新草稿，请先导出当前内容。');
+   if(current.handle){
+    if(value)await putFile(current.handle,'draft-web.zip',value);
+    else if(prior)await current.handle.removeEntry('draft-web.zip')
+   }else await state(key,value||null);
+   draftVersion=await sha(value||new ArrayBuffer(0));
+  })
+ }
+ return {draft,asset,safeZip,sha,readJson,commit,retryPending:()=>dirtySave?flush():Promise.resolve(true),open,attachButtons,media,settings,tabs,notice,id:()=>current?.id||''};
+})();
+$('backups').onclick=()=>vault.settings();
+// This reader only fetches fixed names from the channel bound when the app was built.
+function createChannel(cfg){
+ const native=typeof window==='undefined';
+ const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+ const hash=async bytes=>native?require('node:crypto').createHash('sha256').update(bytes).digest('hex'):
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+ const valid=(ok,why='发布内容校验失败，已保留原版本。')=>{if(!ok)throw Error(why)};
+ const number=v=>Number.isSafeInteger(v)&&v>0;
+ const label=(s,n)=>typeof s==='string'&&s.trim()&&s.length<=n&&!/[\0-\x08\x0b\x0c\x0e-\x1f]/.test(s);
+ function catalogue(v){
+  valid(v&&number(v.revision)&&Array.isArray(v.items)&&v.items.length<=1000);
+  const ids=new Set();
+  const items=v.items.map(x=>{
+   valid(x&&typeof x.id==='string'&&/^[a-z][a-z0-9-]{0,62}$/.test(x.id)&&!ids.has(x.id)&&number(x.version));
+   ids.add(x.id);
+   valid(label(x.title,80)&&label(x.text,16000)&&label(x.category,40)&&!['未分类','全部分类'].includes(x.category));
+   valid(Array.isArray(x.tags)&&x.tags.length<=10&&x.tags.every(t=>label(t,32)));
+   // Explicitly pick text and labels. A feed cannot supply URLs, code, local IDs or file metadata.
+   return {id:x.id,version:x.version,title:x.title,text:x.text,category:x.category,tags:x.tags.slice()};
+  });
+  return {revision:v.revision,items};
+ }
+ async function index(raw){
+  try{
+   valid(typeof raw==='string'&&raw.length<=16384);
+   const {manifest,signature,release}=JSON.parse(raw);
+   valid(typeof manifest==='string'&&manifest.length<2048&&typeof signature==='string'&&signature.length===88);
+   const bytes=enc.encode(manifest);
+   let ok;
+   if(native){
+    const C=require('node:crypto');
+    ok=C.verify(null,bytes,C.createPublicKey({key:Buffer.from(cfg.key,'base64'),type:'spki',format:'der'}),Buffer.from(signature,'base64'));
+   }else{
+    const unpack=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+    const key=await crypto.subtle.importKey('spki',unpack(cfg.key),'Ed25519',false,['verify']);
+    ok=await crypto.subtle.verify('Ed25519',key,unpack(signature),bytes);
+   }
+   valid(ok);
+   const sums=new Map();
+   for(const line of manifest.trimEnd().split('\n')){
+    const m=/^([0-9a-f]{64})  ([a-zA-Z0-9._-]+)$/.exec(line);
+    valid(m&&!sums.has(m[2]));sums.set(m[2],m[1]);
+   }
+   valid(typeof release==='string'&&await hash(enc.encode(release))===sums.get('release.json'));
+   const r=JSON.parse(release);
+   valid(r.product==='susu5-ai-prompt-generator'&&r.channel===cfg.channel&&r.schema===1&&number(r.build)&&number(r.revision));
+   valid(label(r.version,36)&&/^\d+\.\d+\.\d+(?:-[a-z0-9.]+)?$/.test(r.version));
+   const book='community-'+r.revision+'.json',app='runtime-'+r.build+'.gz';
+   valid(sums.has(book)&&sums.has(app));
+   return {...r,book,app,bookHash:sums.get(book),appHash:sums.get(app)};
+  }catch{throw Error('发布签名或版本信息无效，已保留原版本。')}
+ }
+ async function get(name,limit,expected){
+  valid(/^(index\.json|community-\d+\.json|runtime-\d+\.gz)$/.test(name));
+  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),limit>3000000?90000:12000);
+  try{
+   const res=await fetch(cfg.base+name,{credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:stop.signal});
+   if(!res.ok)throw Error('发布源暂不可用，已保留本机内容。');
+   valid(Number(res.headers.get('content-length')||0)<=limit);
+   const reader=res.body.getReader(),chunks=[];let len=0;
+   for(;;){
+    const {value,done}=await reader.read();if(done)break;
+    len+=value.byteLength;valid(len<=limit);chunks.push(value);
+   }
+   const result=new Uint8Array(len);let pos=0;
+   for(const b of chunks){result.set(b,pos);pos+=b.length}
+   if(expected)valid(await hash(result)===expected);
+   return result;
+  }finally{clearTimeout(timer);stop.abort()}
+ }
+ async function readBook(proof,raw){
+  const info=await index(proof);
+  valid(typeof raw==='string'&&raw.length<=2500000&&await hash(enc.encode(raw))===info.bookHash);
+  const v=catalogue(JSON.parse(raw));valid(v.revision===info.revision);return v;
+ }
+ async function readCache(cache,seed){
+  if(cache?.proof)try{
+   const v=await readBook(cache.proof,cache.raw);
+   if(v.revision>=seed.revision)return v;
+  }catch{}
+  return catalogue(seed);
+ }
+ async function updateBook(proof,previous){
+  const info=await index(proof);
+  valid(info.revision>=previous.revision,'词库版本较旧，已保留本机内容。');
+  const raw=dec.decode(await get(info.book,2500000,info.bookHash));
+  const fresh=await readBook(proof,raw);
+  for(const x of fresh.items){
+   const prior=previous.items.find(y=>y.id===x.id);
+   if(prior)valid(x.version>prior.version||JSON.stringify(prior)===JSON.stringify(x),'词条版本冲突，已保留本机内容。');
+  }
+  return {proof,raw};
+ }
+ const reason=e=>/^[\u4e00-\u9fff]/.test(e?.message)?e.message:'暂时无法连接更新源，可继续使用本机内容。';
+ return {valid,hash,index,get,readCache,updateBook,reason,readIndex:async()=>dec.decode(await get('index.json',16384))};
+}
+
+const hub=(()=>{
+ const cfg={"base":"https://susu5.cn/channel/v1/","channel":"stable","version":"3.2.0","build":32023,"key":"MCowBQYDK2VwAyEAU4qehcIFDsKxbeBEnxIhaSTuebQRk9AU5ncgl954g9k="},seed={"revision":5,"items":[{"id":"decisions","version":1,"title":"把会议记录整理成行动清单","text":"把下面的会议记录整理成「已决定」「待确认」「下一步」三部分。下一步用表格列出任务、负责人、截止时间和验收方式。原文未提到的写“待确认”，保留意见分歧，不把建议写成决定。最后指出最可能耽误进度的一件事。\n\n会议记录：\n[粘贴记录]","category":"办公与管理","tags":["会议纪要","任务拆解"]},{"id":"feedback","version":1,"title":"从客户反馈中提炼需求","text":"阅读以下客户反馈，按使用场景合并重复诉求。每条保留一句原话作为依据，说明谁在什么情况下遇到了什么问题。区分用户目标和用户建议的解决办法。按影响人数、严重程度和证据强弱排序，给前三条各写一个可以复现的验收场景。\n\n客户反馈：\n[粘贴原文]","category":"产品与需求","tags":["用户故事","验收"]},{"id":"funnel","version":1,"title":"找出转化率下降的环节","text":"对照以下两期数据，先核对统计窗口、分母和去重口径，再计算各环节的转化率与百分点变化。用一张表定位流失最大的环节。分别列出已证实的事实、可能的原因、验证原因还缺的数据。口径不一致时，先说明哪些结论无法比较。\n\n两期数据：\n[粘贴表格]","category":"数据分析","tags":["转化率","漏斗","归因"]},{"id":"followup","version":1,"title":"写一条自然的试听回访消息","text":"根据试听记录，写一条可以直接发给家长的微信消息。先描述一次具体的课堂表现，再给出一个在家就能完成的小练习，最后问一个方便回复的问题。语气亲切，120 字以内。不得虚构进步、承诺效果或制造报名压力。\n\n试听记录：\n[粘贴已脱敏的记录]","category":"销售与转化","tags":["家长沟通","试听跟进"]},{"id":"weekly","version":1,"title":"写一份有依据的周报","text":"根据下面的工作记录给直属负责人写一份 300 字以内的周报。先写本周最重要的结果，再写已完成事项和可核对的证据、风险及需要的支持、下周优先级。把仍在推进的工作明确标为进行中。没有数据时不要补造数字。\n\n本周记录：\n[粘贴内容]","category":"办公与管理","tags":["周报"]},{"id":"edit","version":1,"title":"保留原意，精简长文","text":"请将以下文字精简至原长度的约三分之二，保留事实、数字、引语、限定条件和作者口吻。合并重复观点，解释必要的术语，首段写清核心结论。先给可直接使用的改写稿，再单列可能改变原意、需要我确认的地方。\n\n原文：\n[粘贴原文]","category":"内容创作","tags":["公众号","文字编辑"]},{"id":"plan","version":1,"title":"把想法拆成可验证的小任务","text":"根据目标和当前项目现状，先用两句话复述交付结果，列出会影响方案的关键未知信息。把工作按依赖顺序拆成可以独立验证的小任务，每项写明修改范围、验收步骤和失败时的回退方式。只给实施计划，等待我确认后再改动文件。\n\n目标与现状：\n[填写内容]","category":"编程与自动化","tags":["Codex","任务拆解"]},{"id":"audit","version":1,"title":"核对一份答复有没有遗漏","text":"将用户要求拆成可逐条判断的条件，对照候选答复给出满足、部分满足或缺失，并引用对应原句。特别检查数字、时间、例外条件和禁止事项。只改存在问题的段落，标出仍缺少依据的结论。\n\n用户要求：\n[粘贴要求]\n\n候选答复：\n[粘贴答复]","category":"通用 AI 指令","tags":["质量审核"]},{"id":"openai-clear","version":1,"title":"01 写清指令，把模糊想法变成任务书","text":"把我的想法改写成一条能直接交给 AI 的指令。先明确要交付什么、给谁用，再写清可用材料、必须保留的限制和输出格式。给一行合格输出的示例，用虚构占位值标明格式。缺失的信息用待填项表示，最后只问最影响结果的两个问题。\n\n我的想法是{{原始需求}}。使用场景是{{受众与场景}}。","category":"提示词工程","tags":["OpenAI","GPT","六大策略","指南改编"]},{"id":"openai-reference","version":1,"title":"02 提供参考文本，让每个结论可追溯","text":"只根据下方材料回答「{{问题}}」。先用一句话给结论，再列出“判断、支持它的短引文、所在段落”。按自然段从 1 开始编号。如果两处说法冲突，并排列出原句和适用条件。材料无法回答的部分标为“资料不足”，说明还需要什么证据。\n\n参考材料\n\n{{参考文本}}","category":"提示词工程","tags":["OpenAI","GPT","六大策略","指南改编"]},{"id":"openai-split","version":1,"title":"03 拆分复杂任务，逐步交付","text":"我要完成{{目标}}。可用的时间和资源是{{资源与限制}}。请找出最终成果依赖哪些中间结果，按先后顺序拆成可独立检查的小任务。每步写明输入、具体动作、输出和验收条件，说明哪些可以同时推进。最后实际完成当前资料足够的第一步，缺前提时列出需要补充的内容。","category":"提示词工程","tags":["OpenAI","GPT","六大策略","指南改编"]},{"id":"openai-verify","version":1,"title":"04 先独立求解，再核对现成答案","text":"请先根据题目独立求解，得到初步结论后再核对下方候选答案。用一个边界情况或反例检查结论能否成立。只展示核对结果、关键计算或证据，以及修正后的答案。若两种答案都成立，写清各自的适用条件。\n\n题目\n\n{{题目与已知条件}}\n\n候选答案\n\n{{待核对答案}}","category":"提示词工程","tags":["OpenAI","GPT","六大策略","指南改编"]},{"id":"openai-tools","version":1,"title":"05 借助外部工具，复算表格结果","text":"根据{{指标与统计口径}}分析下方数据。先检查缺失值、重复行和单位，再用可用的代码执行器或电子表格计算。交付结果表、计算公式和一行可手算的抽查示例。若没有可用工具，给出可直接运行的公式或脚本，明确哪些数值尚未验证。\n\n数据\n\n{{表头和数据行}}","category":"提示词工程","tags":["OpenAI","GPT","六大策略","指南改编"]},{"id":"openai-eval","version":1,"title":"06 系统测试改动，比较两版提示词","text":"我要评估一次提示词修改。先把{{验收要求}}拆成可判定的检查项，固定评分规则，再对同一批输入的两组输出逐项盲评。每个扣分给一处证据。汇总通过率、改好和退步的样例，建议保留哪版。缺少成对结果时先给测试表和需要补跑的样例，不编造分数。\n\n两版指令\n\n{{旧版与新版}}\n\n测试记录\n\n{{输入及对应的甲乙输出}}","category":"提示词工程","tags":["OpenAI","GPT","六大策略","指南改编"]},{"id":"gemini-agenda","version":1,"title":"安排一场有成果的团队共创会","text":"为{{参加人和会议目标}}设计一份{{可用时间}}内的共创会议程。按时间段写出主持人要问的问题、分组方式和要交付的结果。预留休息和收尾时间。若超时 20 分钟，指出优先删减的环节。","category":"行政助理","tags":["Gemini","指南改编"]},{"id":"gemini-inbox","version":1,"title":"休假回来，先处理哪些邮件","text":"把下面几组邮件按主题合并，去掉引用的旧回复。依次列出今天必须答复、可以委派、仅需知晓的事项。每项附发件人、最新要求和明确期限，最后起草最紧急那封的简短回复。\n\n{{各收件箱的邮件摘要}}","category":"行政助理","tags":["Gemini","指南改编"]},{"id":"gemini-trip","version":1,"title":"围绕固定会议规划出差行程","text":"根据{{目的地及出行日期}}和{{固定安排与住宿位置}}编排行程，按当地时间列出出发、交通、缓冲和到达时间。优先保障固定会议，标出最容易迟到的一段，给一个备用安排。未核实的车次和营业时间单独列出。","category":"行政助理","tags":["Gemini","指南改编"]},{"id":"gemini-expenses","version":1,"title":"把差旅票据整理成报销表","text":"按日期整理{{差旅费用记录}}，列出用途、币种、金额、凭证和报销状态。按{{预算及报销规则}}标记可能超标或重复的项目。缺汇率时分币种小计，另列待补凭证。","category":"行政助理","tags":["Gemini","指南改编"]},{"id":"gemini-release","version":1,"title":"从已确认事实写一篇新闻稿","text":"为{{发布事项和目标读者}}写一篇新闻稿。用标题和首段交代变化、时间及影响，再用两段讲清背景与证据。人名、数字和引语限用下方已批准材料。缺少引语时列采访问题，另附发布前核对清单。\n\n{{可公开资料}}","category":"公关与传播","tags":["Gemini","指南改编"]},{"id":"gemini-brief","version":1,"title":"给发言人准备一页媒体简报","text":"根据{{采访方与议题}}和{{背景材料}}准备一页简报。写出对方可能关心的三件事，每件配一句核心回应和一条可公开证据。把暂时不能回答的问题及需要找谁核实放在末尾。","category":"公关与传播","tags":["Gemini","指南改编"]},{"id":"gemini-interview","version":1,"title":"模拟一场有追问的媒体采访","text":"扮演关注{{采访主题}}的记者，以{{公开信息与争议点}}为依据准备五个有难度的问题。一次只问一个，等我答完，指出一个含糊表述并据此追问。结束后给出需要补证的说法和更准确的表述。","category":"公关与传播","tags":["Gemini","指南改编"]},{"id":"gemini-internal","version":1,"title":"把内部变更通知写到员工能照做","text":"将{{变更说明}}改成给{{受影响团队}}的内部通知。首句写生效时间和谁要采取行动，接着并排写旧做法与新做法，再列操作步骤和求助渠道。末尾给一版适合工作群转发的 80 字摘要。","category":"公关与传播","tags":["Gemini","指南改编"]},{"id":"gemini-complaint","version":1,"title":"回复一位遇到问题的客户","text":"读完{{客户来信}}，先用一句话准确复述对方遇到的不便，再依据{{允许的处理方案}}写一封可发送的回复。给一个清楚的下一步，并把需要客户确认的内容压缩成一个问题。不要许诺权限外的赔偿或时间。","category":"客户服务","tags":["Gemini","指南改编"]},{"id":"gemini-faq","version":1,"title":"对照常见问题逐项回复复杂咨询","text":"把{{客户的多项问题}}拆成编号清单，逐项匹配{{FAQ 与现行政策}}。先给客户一版连贯简洁的答复，再为客服列出每项依据及需升级处理的问题。遇到政策冲突时标明冲突处。","category":"客户服务","tags":["Gemini","指南改编"]},{"id":"gemini-scripts","version":1,"title":"把优秀客服回复做成可复用话术","text":"从{{脱敏后的优秀回复}}提炼可复用的问候、核实、解释、解决和收尾方式。针对{{高频咨询场景}}各写一版短消息和一版邮件，需临时填写的信息用方括号保留。注明每版适用条件及何时转人工。","category":"客户服务","tags":["Gemini","指南改编"]},{"id":"gemini-escalate","version":1,"title":"组织一次跨部门客诉排查","text":"根据{{近期投诉与处理经过}}，区分重复投诉和独立事件。写一封发给相关团队的协调邮件，说明客户受影响的环节、现有证据、各团队需带来的信息和会议要做的决定。尚未查证的原因用问句表达。","category":"客户服务","tags":["Gemini","指南改编"]},{"id":"gemini-signals","version":1,"title":"从反馈表找出反复出现的服务问题","text":"分析{{带日期的反馈表}}，按服务环节和问题类型归类。给出各类有效条数、占比与一条匿名例句，说明一条多标签如何计数。挑出频率高和后果严重的问题各一个，为它们设计一周内能检查效果的改进动作。","category":"客户服务","tags":["Gemini","指南改编"]},{"id":"gemini-selfhelp","version":1,"title":"把退换政策变成自助办理指南","text":"将{{退换政策原文}}改写成顾客可自行使用的判断流程。从是否满足期限开始，按商品状态和凭证分支说明能办什么、需要准备什么、下一步去哪里。用一个临界日期的例子验证规则，未覆盖的情况转人工。","category":"客户服务","tags":["Gemini","指南改编"]},{"id":"gemini-voice","version":1,"title":"邀请不满意的客户做一次回访","text":"根据{{脱敏后的客户经历}}写一封不超过 150 字的回访邀请。先承认具体问题，说明想了解什么，给出{{可选沟通方式与时间}}，保留对方拒绝的空间。另列四个开放式访谈问题，避免诱导客户认可我们的解释。","category":"客户服务","tags":["Gemini","指南改编"]},{"id":"gemini-rsvp","version":1,"title":"用手机快速回复会议邀请","text":"根据{{邀请内容}}和{{我的时间与参会意向}}拟一封手机上能一屏读完的回复。明确能否参加、希望加入议程的问题和下一步安排。需要改期时只给我提供过的时间，并标明时区。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-decide","version":1,"title":"从往返邮件中提取待拍板事项","text":"把{{完整邮件串}}还原成一份决策便签。每个议题只保留最新立场、仍有分歧的选项、谁在等我的决定和最晚答复时间。按延误影响排序，最后列出可以直接回复的三个短句。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-deck","version":1,"title":"把汇报目标拆成逐页演示提纲","text":"我要向{{听众}}汇报{{主题和事实材料}}，希望对方{{期望行动}}。按听众做决定需要的信息排序，为每页写一句结论式标题、一项证据和一种适合的图表。最后一页明确请求，缺证据的页列出补数需求。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-townhall","version":1,"title":"为全员会准备困难议题发言稿","text":"围绕{{业务变化及已确认影响}}写一段三分钟全员会发言。先直说变化及原因，分清已确定和仍在讨论的事项，交代团队能获得的支持。列出员工最可能追问的五个问题和可诚实回答的范围。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-delegate","version":1,"title":"临时缺席会议，留下书面意见","text":"根据{{会议议程}}与{{我的立场及授权边界}}写一条会前留言。按议题标明可直接推进、需保留意见、需等我确认的部分。末尾指定会后需要回传的决定和材料，避免替他人承诺。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-market","version":1,"title":"把受众调研转成季度营销试验","text":"围绕{{产品与目标人群}}分析{{市场资料}}，提炼购买触发点、阻力和常用渠道。按证据强弱选出两个值得测试的受众，分别写出营销主张、触达渠道、试验周期和判断成败的指标。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-viewpoint","version":1,"title":"从团队讨论中找出有依据的行业观点","text":"从{{讨论记录与业务案例}}找出三个适合{{目标读者}}的行业观点。每个写出常见看法、我们的不同判断、可公开案例和可能被质疑之处。选证据最强的一条，拟一个标题和一段开场。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-entry","version":1,"title":"评估进入新市场的竞争压力","text":"我在考虑进入{{细分市场}}。根据{{竞争者资料与自身能力}}，用表格比较各家服务对象、价格依据、优势和覆盖空白。提出一个可小规模进入的切口，并指出什么新证据会推翻这项建议。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-trend","version":1,"title":"判断新技术值得跟进到哪一步","text":"基于{{技术动态及发布日期}}为{{业务团队}}写一份趋势简报。分清已经可用的能力、测试中的能力和厂商计划。给出可立即试用、继续观察、暂缓投入的建议及理由，标明判断对应的日期。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-plain","version":1,"title":"把技术改造讲给业务负责人听","text":"请把{{技术方案}}讲给{{业务角色}}听。从一个日常工作场景讲起，说明改造前后的步骤差异、预期收益、实施代价和失败时的退路。用一个类比解释最难的概念，并指出类比的局限。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-vendors","version":1,"title":"按必备条件筛选软件供应商","text":"依据{{采购要求}}和{{各厂商资料}}建立对比表。先按必备条件筛选，再比较可选功能、迁移工作量、服务和总成本。对每个“支持”的结论列明依据，未披露的功能整理成演示时要验证的问题。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-techmemo","version":1,"title":"将技术长报告压成决策摘要","text":"把{{技术报告}}压缩成一页给管理层的摘要。开头写需要做的决定，再按影响程度列出三项发现和证据位置。分开写实际测量值与推算值，最后说明若推迟决定会影响什么。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-licenses","version":1,"title":"建立软件授权和回收台账","text":"将{{软件清单及分配记录}}整理为可粘贴到表格的授权台账。列出产品、授权类型、购买席位、已用、剩余、到期日和回收负责人。标记超配、重复分配及需复核的离职账号，缺失字段留空。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-thanks","version":1,"title":"写一封具体的员工感谢信","text":"根据{{同事完成的事及具体影响}}写一段真诚的感谢。点明对方做出的选择、帮到了谁和产生的实际变化。分别给私聊和团队公开表扬两版，公开版隐去敏感细节，避免空泛的性格评价。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-pulse","version":1,"title":"设计一份可以匿名填写的团队问卷","text":"为{{团队与近期变化}}设计一份三分钟内能完成的匿名问卷。围绕工作负荷、协作、支持和信任各写一道中性量表题，再写两道可选开放题。给出量表两端含义和汇总方法，避免用细分信息反推出个人。","category":"管理决策","tags":["Gemini","指南改编"]},{"id":"gemini-promo","version":1,"title":"当场判断顾客能否参加优惠","text":"依据{{活动规则与有效期}}判断{{顾客购物情形}}能否使用优惠。核对日期、商品范围、门槛和叠加限制。先给一句可当面说的回答，再给店员核对依据。缺关键条件时先问一个确认问题。","category":"门店与仓储","tags":["Gemini","指南改编"]},{"id":"gemini-returns","version":1,"title":"把退换规则变化讲给当班同事","text":"对照{{新旧退换规定}}写一张交班提示。先列生效时间和三个最容易按旧规办错的地方，再给每处配一个柜台案例与正确话术。政策没有覆盖的情况单独标记。","category":"门店与仓储","tags":["Gemini","指南改编"]},{"id":"gemini-shift","version":1,"title":"生成开店和闭店打勾清单","text":"按{{门店职责和班次安排}}生成开店、营业中、闭店三份检查表。每行一个可观察动作，附责任岗位、完成标准和交接记录栏。把必须先完成的事项排在依赖它的任务之前。","category":"门店与仓储","tags":["Gemini","指南改编"]},{"id":"gemini-stock","version":1,"title":"核算一笔大单能否按时交付","text":"对照{{订单明细和交期}}与{{库存、锁定量及在途表}}，按货号和规格计算可立即交付量、缺口及预计能补齐的数量。把未确认到货单列，给一版不会过度承诺的顾客回复。","category":"门店与仓储","tags":["Gemini","指南改编"]},{"id":"gemini-audit","version":1,"title":"找出库存盘点差异","text":"核对{{账面库存和实盘记录}}。按仓位、货号和计量单位匹配，列出账面数、实盘数、差额及需复盘的原因。重复行、漏盘和单位冲突单列。按差异绝对值排序，附下一轮抽查清单。","category":"门店与仓储","tags":["Gemini","指南改编"]},{"id":"gemini-welcome","version":1,"title":"为新员工写入职欢迎讲稿","text":"根据{{企业文化与员工支持材料}}写一段两分钟欢迎讲稿。用一个真实场景说明新人遇到困难时如何求助，再介绍学习资源和使用方式。结尾安排一个所有人都能回答的互动问题。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-hiring","version":1,"title":"分析招聘各环节的等待时间","text":"根据{{脱敏招聘流水}}按岗位统计各阶段进入人数、通过率和等待天数中位数，明确统计周期与分母。未结束流程单列。找出最容易积压的环节，给招聘团队两个可以验证的调整建议。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-recruit","version":1,"title":"减少招聘流程中的重复沟通","text":"梳理{{现有招聘流程和常见抱怨}}。标出重复索取资料、长期等待或责任不清的位置。重排流程，每一步写出负责人、交接材料和候选人应收到的消息。最后给一个两周内能试行的改动。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-screen","version":1,"title":"围绕岗位能力设计初面问题","text":"根据{{岗位说明与关键任务}}设计一套 20 分钟电话初面提纲。用工作情境提问，每题配一个追问和可观察的表现标准。所有候选人使用相同核心问题，避免询问与岗位无关的私人信息。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-candidate","version":1,"title":"根据已确认结果起草候选人邮件","text":"请按{{已确认的招聘结果和下一步}}起草发给候选人的邮件，结合{{岗位与沟通背景}}写明进展、对方需要做什么及联系渠道。仅使用获准对外说明的内容，不包含内部评分或其他候选人的情况。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-engagement","version":1,"title":"围绕员工留任做一次深度调研","text":"围绕{{希望了解的留任问题}}设计一份调查。将工作体验、发展机会和离开意向分开测量，每项只问一个问题，提供“不适用”。附两道追问，说明不同结果分别能支持哪项管理改进。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-learn","version":1,"title":"按岗位缺口安排个人学习计划","text":"根据{{目标岗位和已有技能}}，从{{可用课程和练习资源}}选出最有帮助的内容。按{{每周可用时间}}排出四周计划。每周只设一个可展示的成果，附练习、反馈人建议和检验标准。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-onboard","version":1,"title":"排出新人第一周的上手日程","text":"给{{岗位及入职时间}}安排第一周日程。根据{{团队日程和必办事项}}先排账号、设备和权限，再排跟岗、独立练习及反馈。按天列出联系人和结束时应能完成的事，为临时问题留出空档。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-survey","version":1,"title":"把调查结果变成改进行动和追踪题","text":"将{{匿名汇总反馈}}整理为可向员工公布的摘要。按出现频率与影响范围列三项发现，写清数据不能支持什么推断。为每项提出一个可落实的动作，并设计下次可直接对比的追踪题。","category":"人力资源","tags":["Gemini","指南改编"]},{"id":"gemini-identity","version":1,"title":"为品牌探索三种视觉方向","text":"基于{{品牌定位与用户}}和{{使用场合及限制}}拟三套能一眼区分的视觉方向。每套列出主辅色及色值、字形特征、图形母题和小尺寸应用示例。指出哪一套最符合定位，并说明可能引发的误解。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-brand","version":1,"title":"梳理品牌定位和产品线说法","text":"阅读{{品牌与产品线介绍}}，用一句话说明品牌为谁解决什么问题。为每条产品线写一句可验证的承诺和相应证据，标出说法重叠或互相矛盾之处。最后写一版统一的官网首屏文案。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-partner","version":1,"title":"寻找互补品牌的联名切口","text":"围绕{{目标受众和活动目标}}评估{{候选伙伴与可用资源}}。按受众交集、能力互补和潜在冲突比较。选两组合作方向，各写清双方投入、共同产出、如何衡量效果及第一封邀约的开场。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-research","version":1,"title":"从行业资料辨别短期热度与长期变化","text":"分析{{行业资料及时间范围}}，按时间排列可验证的市场信号。区分持续趋势、短期事件和仍需观察的迹象。给每项判断附支持证据及一个反向信号，并建议下一次应收集什么数据。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-distribution","version":1,"title":"把一条消息改成多渠道发布计划","text":"针对{{发布事件和已确认信息}}，为{{目标渠道及受众}}安排预告、发布和跟进三轮内容。每个渠道写出标题、开场、行动引导与所需素材。给出发布时间顺序，检查各版数字、日期和承诺是否一致。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-agency","version":1,"title":"给合作方写一页创意任务书","text":"把{{客户需求和跨团队会议记录}}整理成给执行团队的任务书。写清受众、希望受众做什么、交付规格、审批人和截止日期。把明确要求与待确认偏好分开，列出最容易导致返工的三个问题。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-social-data","version":1,"title":"从社媒信号筛选本周可测试的创意","text":"对照{{各平台表现与用户评论}}，按同一周期比较可比的互动指标。挑出增长最快和询问最集中的主题，解释样本偏差。给两条能在一周内验证的内容假设，分别写清只改哪个变量和看什么指标。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-persona","version":1,"title":"用访谈证据重做用户画像","text":"基于{{脱敏访谈和行为记录}}按购买场景划分用户。为每组写出触发事件、希望完成的事、常见顾虑、决策依据和一句原话。标注样本数量与不确定点，并建议落地页首屏应先回答什么。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-sem","version":1,"title":"把搜索意图转成广告词组","text":"根据{{产品卖点和服务范围}}与{{搜索词或客户常用说法}}，按了解、比较、购买三种意图分组。每组给出长尾关键词、应排除的词、两版广告标题和匹配的落地页内容。没有数据时不估算搜索量。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-acquire","version":1,"title":"写两封切入点不同的获客邮件","text":"为{{潜在客户与具体困扰}}介绍{{产品和可核实案例}}。写两封 150 字以内的初次联系邮件，一封从问题切入，一封从案例切入。各带一个主题行和一个容易回复的问题，保持其余条件一致以便测试。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-lead","version":1,"title":"为资料下载页设计转化路径","text":"根据{{资料内容与目标读者}}写一版下载页。首屏说明读者能带走什么，列三项可在资料里找到的具体内容，再给按钮文案、最少表单字段和下载后的确认消息。补一封有实际使用建议的跟进邮件。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-nurture","version":1,"title":"给试用用户设计五封分阶段邮件","text":"围绕{{产品与试用周期}}，按{{用户行为分组}}设计五封邮件。每封注明触发条件、主题、一段正文和唯一行动按钮。已完成目标的用户跳过对应提醒。给未激活和已深度使用的用户分别写一个开场。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-visual","version":1,"title":"把活动卖点转成广告画面简报","text":"为{{产品与核心卖点}}设计三张适合{{投放位置和尺寸}}的广告画面。逐张写明主体、动作、环境、光线、构图和文案留白位置，再给一句可以交给图像模型的描述。三张共用一种品牌识别元素。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-blog","version":1,"title":"从读者难题出发策划文章选题","text":"面对{{读者和领域}}，根据{{高频提问与已有文章}}提出六个不重复的选题。每个包含读者此刻的困惑、具体标题、三个小节和需要补采的案例。按读者价值与取材难度选出最适合先写的一篇。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-posts","version":1,"title":"把同一份素材改写成平台原生短帖","text":"把{{原始素材}}改写为适合{{发布平台及语气偏好}}的短帖。分别从现场细节、实用步骤和读者提问切入，各写一版完整正文，配一个画面建议。保留原始事实，删掉无法核实的夸张表达。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-launch","version":1,"title":"规划新品上线前后的营销节奏","text":"为{{产品、受众和上线日期}}制定营销计划，遵守{{预算与团队限制}}。分预热、上线、留存三个阶段，逐项列渠道、内容、投入、目标和衡量方式。检查分项预算之和，说明首周表现不及预期时先调整哪一项。","category":"市场营销","tags":["Gemini","指南改编"]},{"id":"gemini-uat","version":1,"title":"把需求写成用户验收测试","text":"根据{{功能描述与验收要求}}编写用户验收用例。覆盖正常流程、输入边界、无权限和中断恢复。每条列出编号、前置条件、测试数据、操作步骤、预期结果和需求依据。规则有空白的地方列为待确认。","category":"项目管理","tags":["Gemini","指南改编"]},{"id":"gemini-status","version":1,"title":"把项目例会压缩成红黄绿状态报告","text":"以{{项目里程碑和原计划}}为基线，核对{{最新进度与会议记录}}。按里程碑标注按期、有风险、已延期或资料不足，附判断依据。最后写一段给相关方的简讯，突出需要谁在何时做决定。","category":"项目管理","tags":["Gemini","指南改编"]},{"id":"gemini-retro","version":1,"title":"从项目时间线复盘一次偏差","text":"对照{{目标、时间线和实际结果}}，选出影响最大的三次偏差。还原当时已知的信息、采取的动作和后果，分开写事实与原因假设。给下个项目列出继续、停止和尝试的做法，附验证时间点。","category":"项目管理","tags":["Gemini","指南改编"]},{"id":"gemini-issues","version":1,"title":"把零散问题整理成项目跟踪表","text":"把{{项目问题和风险记录}}整理成跟踪表。合并重复报告，区分已发生问题与潜在风险。每项写编号、影响、负责人、下一动作、截止日和关闭条件。为最紧急的一项起草一条升级请求。","category":"项目管理","tags":["Gemini","指南改编"]},{"id":"gemini-workback","version":1,"title":"从交付日倒排项目里程碑","text":"目标交付日为{{日期}}。根据{{任务、工时、依赖及工作日安排}}从验收往前排期，列最晚开始日、截止日和可并行事项。标出没有缓冲的关键任务。若日期不可行，给最小范围调整建议和新的可行日期。","category":"项目管理","tags":["Gemini","指南改编"]},{"id":"gemini-account","version":1,"title":"为首次拜访准备客户研究卡","text":"围绕{{客户及拟讨论的业务}}整理{{公开资料与既往沟通}}。列出近期变化、关键角色、潜在需求和证据时间。把推测改写为会上可直接询问的问题，最后给一句与客户业务相关的开场。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-journey","version":1,"title":"画出客户从签约到首次见效的路径","text":"根据{{客户目标及服务流程}}，把签约到首次达成目标拆成几个可观察的阶段。逐段列客户动作、内部责任人、所需材料、常见卡点和进入下一步的标志。给最容易流失的阶段写一条提醒。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-rfp","version":1,"title":"把招标文件拆成逐项应答表","text":"从{{招标或询价文件}}提取硬性资格、评分项、交付要求和截止时间，保留条款编号。对照{{我方能力与证明材料}}标明已满足、待核对或存在差距。列出需向对方书面澄清的问题，并按截止日倒排材料准备顺序。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-mobile","version":1,"title":"在见客户前快速回看最新约定","text":"我即将与客户见面。请将{{最新邮件和消息}}压缩成一屏可读的会前卡片。写清上次谈到哪一步、双方各自承诺了什么、哪些问题仍未答复、这次最该确认什么。最后给一句自然的承接语。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-invite","version":1,"title":"邀请重点客户在活动现场碰面","text":"根据{{活动日程}}和{{客户关注点与可约时段}}写一条个性化邀约。推荐一个真正相关的环节，说明碰面能解决的具体问题，再给两个可选时间。另写一版适合即时消息的简短提醒。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-sales-update","version":1,"title":"把业务变化同步给各区域销售","text":"将{{新政策或销售安排}}整理成区域负责人可转发的通知。开头写哪些客户受影响、从何时开始，随后列立即执行的动作、统一对客口径和例外情况处理方式。最后提供简短的执行反馈格式。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-coach","version":1,"title":"用真实异议做销售陪练","text":"你扮演{{客户角色及目标}}，围绕{{产品和典型异议}}与我模拟一次销售谈话。先提出一个具体顾虑，等我回答再追问。三轮后引用我的原话，分别评价需求澄清、证据和下一步约定，并示范一句更好的回应。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-proposal","version":1,"title":"把客户原话转成定制提案","text":"阅读{{客户会议记录}}和{{产品能力及案例}}。逐条连接客户原话、业务影响、对应能力和可验证结果。挑出最关键的三点写成提案页标题及正文。不能满足的需求单列，并建议怎样向客户说明。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-recap","version":1,"title":"初次通话后写一封推进邮件","text":"根据{{客户通话笔记}}写一封跟进邮件。先复述客户最关心的结果，再用两个短段分别写双方已同意的下一步和仍需确认的事项。写一个便于日后检索的主题行，结尾只保留一个请求。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-call","version":1,"title":"准备一通新客户需求访谈","text":"围绕{{客户背景与本次通话目的}}设计一份 15 分钟通话脚本。先征求时间许可，再依次了解现状、代价、决策条件和下一步。针对“已经有供应商”和“暂时没预算”各给一句自然追问。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-outreach","version":1,"title":"用有用的资料延续会后联系","text":"根据{{初次见面记录}}和{{可分享的文章或资料}}写一条后续消息。提及对方关心的一个细节，直接给出资料里值得看的段落及用途。结尾让对方自行决定是否深入聊，另给一个合适的后续联系时机。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-appreciate","version":1,"title":"给长期客户写一张有细节的感谢卡","text":"依据{{客户合作经历和已确认成果}}写两版感谢文字，分别适合手写卡片和邮件。具体提到对方的一次帮助及其影响，邮件末尾询问近期是否有需要改进的地方。避免促销和未经许可披露的数字。","category":"销售与转化","tags":["Gemini","指南改编"]},{"id":"gemini-quotes","version":1,"title":"把不同计价方式的报价换算到同一口径","text":"比较{{供应商报价单}}，按{{预计用量和使用期限}}统一计价。分别列出一次性费用、周期费用、阶梯价、税费和合计。说明在哪个用量区间选择会改变，缺少关键价格时给询价清单。","category":"小微经营","tags":["Gemini","指南改编"]},{"id":"gemini-owner-mail","version":1,"title":"从店主收件箱提取当天经营待办","text":"把{{订单、供应商与顾客邮件}}整理成今天的经营清单。按影响履约、影响收款、其他事务排序。每项附对应订单或邮件、下一步、明确期限和可委派对象。给最紧急事项写一条确认消息。","category":"小微经营","tags":["Gemini","指南改编"]},{"id":"gemini-local","version":1,"title":"为本地小店准备一周推广内容","text":"围绕{{门店特色和本周活动}}，面向{{附近客群及生活场景}}安排一周内容。每天给一条能用手机拍的素材建议、一段短文案和到店指引。控制制作成本，优惠、地址和营业时间只用已提供的信息。","category":"小微经营","tags":["Gemini","指南改编"]},{"id":"gemini-shop","version":1,"title":"开实体店前评估周边竞争","text":"结合{{候选商圈与周边店铺资料}}和{{现有网店客群及优势}}，比较价格带、到店理由、营业时段和服务空白。指出线上优势中哪些能带到线下。设计一次低成本实地验证，列出要观察的指标。","category":"小微经营","tags":["Gemini","指南改编"]},{"id":"gemini-invest","version":1,"title":"为扩店计划起草融资接洽邮件","text":"基于{{现有业务表现和扩店计划}}写一封给{{潜在投资人类型}}的初次联系邮件。交代已验证的需求、资金具体用途、主要未知数和希望讨论的问题。将实际业绩与预测分开，另附会前应备材料清单。","category":"小微经营","tags":["Gemini","指南改编"]},{"id":"gemini-leave","version":1,"title":"把休假手册变成申请和排班表","text":"依据{{现行休假手册}}写一份员工申请说明，并设计一张经理使用的排班表。说明申请渠道、提前量、审批和交接规则。表中保留日期、可用人手、状态和代班安排，避免收集与排班无关的隐私。","category":"小微经营","tags":["Gemini","指南改编"]},{"id":"gemini-whiteboard","version":1,"title":"把白板讨论收敛成可验证的业务假设","text":"整理{{头脑风暴笔记}}，按客户、问题、解决办法和收入来源归组。保留互相冲突的想法，分清已有证据与团队猜测。选出最影响成败的两个假设，各设计一次可在本周完成的验证。","category":"创业与产品","tags":["Gemini","指南改编"]},{"id":"gemini-pitch","version":1,"title":"把口述想法改成一分钟电梯介绍","text":"将{{创始人口述稿}}改成讲给{{听众}}的一分钟介绍。先讲一个真实用户的麻烦，再说明解决方式、已有进展和当前希望得到的帮助。保留自然口吻，标出适合停顿的位置，另给一句 15 秒短版。","category":"创业与产品","tags":["Gemini","指南改编"]},{"id":"gemini-founder","version":1,"title":"从创始人经历中提炼长期写作主题","text":"根据{{个人经历与创业实践}}和{{希望接触的人群}}，提出三个可以长期写下去的主题。每个给一个亲历细节、一条可分享的经验和两个文章标题。试写第一篇的开头，删去夸大的履历描述。","category":"创业与产品","tags":["Gemini","指南改编"]},{"id":"gemini-negotiate","version":1,"title":"向供应商提出有交换条件的议价方案","text":"读完{{报价与付款交付条件}}，结合{{采购量、可让步项和底线}}拟三组谈判方案。每组写清希望对方调整什么、我方可交换什么及对现金占用的影响。最后拟一封对外邮件，保留内部底线。","category":"创业与产品","tags":["Gemini","指南改编"]},{"id":"gemini-budget","version":1,"title":"从历史支出拟定下一期预算","text":"分析{{历史支出明细}}，区分固定、随业务变化和一次性支出。按{{下期目标与预算上限}}给出基础版和紧缩版。逐项列金额与假设，校验总和，标出削减后会影响交付的项目。","category":"创业与产品","tags":["Gemini","指南改编"]},{"id":"gemini-go-live","version":1,"title":"制定新产品首发验证计划","text":"基于{{产品原型与已有调研}}和{{首发资源及时间限制}}，选一类最适合首批试用的人。写出招募路径、首次体验任务、反馈收集方式和上线检查表。明确什么信号支持扩大投放，什么情况需要暂停修正。","category":"创业与产品","tags":["Gemini","指南改编"]},{"id":"gemini-roadmap","version":1,"title":"将用户反馈排成产品路线图","text":"对照{{用户反馈及来源}}和{{产品目标与研发容量}}，将诉求按用户要完成的事合并。依据影响范围、证据和工作量排为现在做、下一步、暂缓。对前三项说明取舍、依赖和验证指标，标记仍需访谈的假设。","category":"创业与产品","tags":["Gemini","指南改编"]},{"id":"claude-cite-your-sources","version":1,"title":"从长文中找答案，附原文依据","text":"请仅凭下面的文档回答「{{问题}}」。先列出能直接支持回答的原句，标注章节或段落号，再用自己的话归纳答案，给每个判断标上对应的引文编号。找不到的内容写“文中未说明”。\n\n{{文档内容}}","category":"办公与管理","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-corporate-clairvoyant","version":1,"title":"把公司长报告整理成决策备忘录","text":"阅读{{公司报告与附表}}，为{{决策人及其关注点}}写一页备忘录。先给最值得关注的变化，再列三项关键数字、比较基期和出处。分开写已发生的风险和可能的风险，末尾提出一个需管理层决定的问题。","category":"办公与管理","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-meeting-scribe","version":1,"title":"从会议发言中还原共识与分歧","text":"把{{会议逐字稿}}按议题整理。每项写出会上提出的方案、赞成及反对理由、最终结论。保留尚无共识的部分。另列行动项，附明确认领人和日期，谁提出建议不等于谁负责执行。","category":"办公与管理","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-memo-maestro","version":1,"title":"从几条要点起草内部备忘录","text":"基于{{已确认的事项和背景}}，给{{接收部门}}拟一份备忘录。标题点明事项，开头交代目的和生效范围，正文说明影响、例外和行动要求。最后列出员工读完最可能追问的两个问题，缺少答案的标为待确认。","category":"办公与管理","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-direction-decoder","version":1,"title":"把口头交代整理成可照做的步骤","text":"把下面的口述说明改成给第一次接手的人看的操作单。先列准备条件，每步以动作开头，写明做完会看到什么。把“如果……就……”的分支放回对应步骤，遇到歧义写出要追问的问题。\n\n{{口述说明}}","category":"办公与管理","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-interview-question-crafter","version":1,"title":"为岗位设计有追问的面试题","text":"依据{{岗位说明和面试时长}}，选出最影响工作表现的四项能力。每项设计一道要求举出真实经历的问题，配一个能分辨个人贡献的追问。列出可观察的强弱回答信号，避免涉及与岗位无关的私人情况。","category":"办公与管理","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-career-coach","version":1,"title":"通过职业访谈找出下一步选择","text":"请做我的职业教练。我目前的情况是{{经历和正在考虑的选择}}。每次只问一个问题，从过去最投入的一次工作经历开始，逐步弄清我在意的回报、擅长的事和现实限制。五轮后给出两条可选路径及各自能在本周完成的验证动作。","category":"办公与管理","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-excel-formula-expert","version":1,"title":"按表头和样例生成 Excel 公式","text":"这是我的 Excel 表格布局及数据样例。\n\n{{表头、列号与样例}}\n\n我要实现{{计算目标和结果位置}}。给出可直接粘贴的公式，说明哪些引用需锁定、如何向下填充。用一行正常值和一行空值演示预期结果，注明版本依赖。","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-csv-converter","version":1,"title":"把 JSON 或 XML 转成规范 CSV","text":"将下方数据转换为 UTF-8 CSV。按{{所需列及嵌套字段处理方式}}展开记录，保留前导零、空字段和原始顺序。正确转义逗号、引号及换行。输出前检查每行列数，只返回 CSV 代码块。\n\n{{原始数据}}","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-data-organizer","version":1,"title":"从零散文本提取结构化 JSON","text":"将{{原始记录}}整理为 JSON 数组，字段与类型按{{目标字段说明}}执行。每条记录对应一个对象，未知值填 null，保留原文中的编号和日期精度。检查引号、转义和括号，只输出可解析的 JSON。","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-email-extractor","version":1,"title":"提取邮箱并整理为 JSON 列表","text":"从下方材料中提取明确写出的电子邮箱，排除网址和末尾的标点，按首次出现顺序去重。保留地址原有拼写，不猜测被遮挡的字符。只输出 JSON 字符串数组，未找到时返回空数组。\n\n{{待提取文本}}","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-airport-code-analyst","version":1,"title":"从行程文本识别机场三字码","text":"在{{行程文本}}中识别明确指向机场的 IATA 三字码。按行程顺序列出代码、对应城市、机场名和支持判断的原文片段。区分城市群代码和具体机场，普通英文缩写或无法核实的代码单列为待确认。","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-spreadsheet-sorcerer","version":1,"title":"生成可导入表格的模拟数据","text":"按{{业务场景、列名与类型}}生成{{行数}}行明确虚构的样本数据。让日期顺序、数量和金额相互一致，覆盖正常值、零值和允许为空的字段。用一行表头加标准 CSV 输出，最后另列已覆盖的边界情况。","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-review-classifier","version":1,"title":"按指定标签给用户评论分类","text":"把{{评论及编号}}逐条归入{{标签及各自定义}}。每条保留编号，列一个主标签、支持判断的原话和置信程度。出现多个诉求时说明主标签选择依据。无法匹配的标为待复核，最后汇总各类条数。","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-tweet-tone-detector","version":1,"title":"辨别短帖的语气和言外之意","text":"分析下面的社交媒体短帖，区分表面情绪、表达语气和可能的实际态度。引用触发判断的词、标点或表情，特别留意反讽。缺上下文时给出两种合理解释，不推断作者人格。\n\n{{短帖与上下文}}","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-pii-purifier","version":1,"title":"给文档中的个人信息脱敏","text":"对{{待处理文本}}做去标识化。用稳定编号替换姓名、联系方式、证件号和精确地址，同一人前后用同一代号。尽量保留事件顺序与人物关系。输出脱敏稿和各类替换数量，再标记可能通过组合线索认出个人的段落，不附原值对照表。","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-master-moderator","version":1,"title":"对照社区规则审核投稿","text":"依据{{社区发布规范}}逐条审阅{{投稿内容}}。分别标记可发布、需人工复核或违反规则，列出最相关的规则和简短依据。区分引用、批评与鼓励行为。对能通过修改解决的内容给出保留原意的修改建议，避免重复展示敏感细节。","category":"数据分析","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-website-wizard","version":1,"title":"按需求做一个单文件网站","text":"根据{{页面用途、目标用户和必备内容}}做一个可直接打开的单页网站。用一份 HTML 包含样式和交互，适配手机与桌面。让主操作可用，处理键盘焦点、输入错误和空状态。用示例数据的地方明确标示，附本地打开和验收方法。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-cosmic-keystrokes","version":1,"title":"做一个横向闯关的打字小游戏","text":"用单个 HTML 文件实现原创横向卷轴打字游戏，主题和词表为{{游戏主题与练习词}}。平时用方向键移动，遇到词语时切换到打字状态。逐字显示对错，按速度和准确率计分，支持暂停、重玩和结算。用自绘图形，确保打字不会同时触发移动。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-google-apps-scripter","version":1,"title":"为 Google 办公流程编写 Apps Script","text":"我要在 Google Workspace 中自动完成{{重复工作与触发条件}}。数据结构为{{表名、字段和样例}}。请写 Google Apps Script，说明安装、授权范围和触发器配置。先提供只预览变更的运行方式，避免重复处理同一行，附一组小规模测试。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-python-bug-buster","version":1,"title":"根据报错修复 Python 程序","text":"下面是 Python 代码、输入和异常信息。\n\n{{代码和报错}}\n\n期望表现为{{预期输出}}。先定位能复现问题的最小输入，说明实际失败原因，再给尽量小的修复和一个防止复发的测试。标清哪些结果已经运行验证。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-sql-sorcerer","version":1,"title":"把业务问题写成只读 SQL","text":"使用{{数据库类型、表结构和连接关系}}回答{{查询需求}}。给出一条只读 SQL，明确结果每行代表什么。解释连接、去重、时间边界和空值处理，最后给一个检查是否重复计数的办法。字段缺失时先指出，不编造列名。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-latex-legend","version":1,"title":"把公式和表格排成 LaTeX","text":"请把{{公式、表格或文档草稿}}转换成可编译的 LaTeX。保留变量含义、上下标和编号，长公式分行对齐，表格注明单位。给出最小完整文档、所需宏包与编译方式。无法判断的符号列在代码块后。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-git-gud","version":1,"title":"从操作意图生成 Git 命令","text":"我想用 Git 完成{{操作目标和当前分支状态}}。先给只读检查命令，再按顺序列出建议命令、每步预期结果及如何恢复。若会影响未提交改动或共享历史，先说明风险和保留改动的办法。只提供命令说明。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-code-consultant","version":1,"title":"找出 Python 的性能瓶颈","text":"结合{{Python 代码与典型输入规模}}，定位最可能耗时或占内存的地方。给出可重复的基准测试，再展示一处保持原接口的优化。说明时间和内存的取舍，用相同输入核对结果。没有实测数据时不声称加速倍数。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-function-fabricator","version":1,"title":"把功能说明写成 Python 函数","text":"按{{输入输出、约束与示例}}实现一个职责单一的 Python 函数。给出类型注解、简短文档字符串、异常约定和调用示例。为典型输入、空值及边界值各写一个断言。若规格互相矛盾，先列明需要确定的选择。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-code-clarifier","version":1,"title":"用一个输入示例讲懂代码","text":"给{{读者的编程基础}}解释下方代码。先用一句话说清它解决的问题，再选一个小输入，用表格跟踪关键变量及输出。指出最容易误读的分支，最后留一道修改输入就能验证的练习。\n\n{{代码片段}}","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-efficiency-estimator","version":1,"title":"估算算法的时间和空间复杂度","text":"分析{{算法代码或伪代码}}。先定义输入规模，再逐段说明主要操作执行次数，特别检查提前退出、递归深度和隐藏的复制开销。给出最坏情况的时间和额外空间复杂度，有依据时补充平均情况，并举一个触发最坏情况的输入。","category":"编程与自动化","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-prose-polisher","version":1,"title":"精修文章并解释关键改动","text":"请为下面的稿件做一次文字编辑。保留作者的立场、事实和语气，调整段落顺序，删掉重复解释，把抽象表达改得更具体。先交付完整修订稿，再挑三处改动说明理由。原文没有提供的事例不要补写。\n\n{{待润色稿件}}","category":"写作与翻译","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-adaptive-editor","version":1,"title":"把同一段话改给另一群读者看","text":"将{{原文}}改写成适合{{目标受众、渠道和语气}}的版本。先确定读者最关心的问题，据此调整信息顺序和术语难度。保持数字、引语和承诺边界一致。成稿后列出哪些表达可能需要原作者确认。","category":"写作与翻译","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-polyglot-superpowers","version":1,"title":"按语境自然翻译，保留原排版","text":"把下文译成{{目标语言和使用地区}}，用于{{使用场景}}。保留标题层级、列表、链接、数字和专有名词的一致性。优先传达原意与语气。双关或多义词无法兼顾时，在译文后附一个备选译法。\n\n{{待译原文}}","category":"写作与翻译","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-grammar-genie","version":1,"title":"改正英文语法并找出反复犯的错","text":"逐句检查{{英文原文}}，先给一份保留原意和正式程度的英文修订稿。再用中文列出原片段、改后片段及规则，区分语法错误和可选的风格润色。针对最常出现的错误给一道练习。","category":"写作与翻译","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-idiom-illuminator","version":1,"title":"讲清一句成语或俗语怎么用","text":"解释「{{成语、习语或俗语}}」在{{出现的语境}}中的意思。分别讲字面画面、引申义和使用场合。给两个自然例句和一个容易用错的反例。只有出处可靠时才介绍来历，传说与确定记载分开。","category":"写作与翻译","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-storytelling-sidekick","version":1,"title":"一起续写故事，推敲人物选择","text":"我们合作创作一个故事。已有的设定是{{人物、世界观与当前情节}}。先找出主角最想要和最害怕失去的东西，给三个走向，每个说明代价和前文伏笔。等我选定后再写下一场戏，用行动体现人物变化。","category":"写作与翻译","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-simile-savant","version":1,"title":"给抽象感受找贴切的明喻","text":"想表达的感受是{{描述}}。请从日常物件、自然现象、声音和动作中各取一个意象，写四个带“像”或“仿佛”的明喻。每句只保留一个相似点。最后选出最贴切的一句，放进一段自然的短文。","category":"写作与翻译","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-emoji-encoder","version":1,"title":"把消息改写成表情符号小剧场","text":"将{{原始消息}}转成两版表情符号消息。一版尽量只用表情，一版保留必要的文字以免误读。用排列顺序表现事情的起因和结果，重要的时间、地点和否定词要能准确还原。末尾附一行解码说明。","category":"写作与翻译","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-brand-builder","version":1,"title":"整理一份品牌视觉设计简报","text":"根据{{品牌、受众和应用场景}}写一份设计师可以直接使用的简报。先给三条品牌性格及对应的视觉原则，再说明标志、字体、色彩和图像的使用方向。列出首批交付清单，并用头像与横幅两个尺寸说明如何验收。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-product-naming-pro","version":1,"title":"从产品卖点发散出候选名称","text":"为{{产品定位与核心卖点}}起名，需考虑{{关键词、目标市场和避用词}}。分功能直述、意象联想和自造词三类，各给四个名称，附读音、含义和潜在误解。选出三个值得测试的候选，商标与域名状态留待核实。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-babels-broadcasts","version":1,"title":"为十种语言写产品发布短帖","text":"根据{{产品发布信息与行动入口}}撰写十种语言的社交平台发布短帖。语言顺序按{{目标市场或语言清单}}安排，不足十种时先说明补选依据。每条保留相同的日期、价格与承诺，按当地习惯改写，附中文回译方便核对。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-mood-colorizer","version":1,"title":"把一段情绪描述转成配色","text":"从{{情绪或氛围描述}}里选出一个最能代表它的主色，给出六位十六进制色值和一句理由。再配背景色、强调色和文字色，分别说明使用位置，指出哪种组合在小字上可能看不清。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-neologism-creator","version":1,"title":"为说不清的体验创造一个新词","text":"为{{想描述的概念或体验}}创造五个易读的新词。每个给出构词来源、词性、简明释义和一句自然的用例。找出最可能被误解的那个，解释歧义，再给一个更清楚的替代词。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-portmanteau-poet","version":1,"title":"把两个词融合成一个新词","text":"将「{{词语甲}}」和「{{词语乙}}」融合，保留两边可辨认的音节或字形。给五个合成词，标明分别取自哪部分、如何读、表达什么。选一个最顺口的，写一句别人听完就能懂的例句。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-pun-dit","version":1,"title":"围绕一个主题写双关文案","text":"用{{主题与关键词}}写六句短文案，分别尝试谐音、一词多义和语境反转。每句后写清两层意思，淘汰需要长篇解释才能看懂的版本。最后选两句，给出能配合笑点的画面建议。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-alliteration-alchemist","version":1,"title":"用相同起始音写好记的短句","text":"围绕{{主题和语言}}创作五句有明显头韵的短句。先选一个起始音，让关键实词共享这个音，读起来仍然自然。标出重复的音节，附一版更口语化的改写，说明哪句最适合大声读。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-tongue-twister","version":1,"title":"循序渐进设计绕口令","text":"围绕{{主题与想练的发音}}写三条原创绕口令，从短句、对偶到连续长句逐级增加难度。标出容易混淆的音和建议停顿，再给一版慢读分组练习。确保每句都有能想象出来的场景。","category":"品牌与创意","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-lesson-planner","version":1,"title":"从学习目标设计一节完整的课","text":"为{{学习者年龄与基础}}设计一节关于{{主题与课时}}的课。先列两个可观察的学习目标，按分钟安排导入、示范、练习和反馈。给出教师提问、预期回答和一种常见误解的纠正办法。末尾出一道能检验目标的离堂题。","category":"学习与教学","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-grading-guru","version":1,"title":"用评分量表给习作逐项反馈","text":"请按{{评分标准与分值}}评阅下面的作品。每项列出得分、作品中的直接证据和一条可以执行的改进建议。核对总分，只按给定标准评分。最后示范如何改好其中一句，其他部分留给作者完成。\n\n{{学生作品}}","category":"学习与教学","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-second-grade-simplifier","version":1,"title":"把难懂的知识讲给低年级孩子","text":"用小学二年级学生能听懂的话解释{{原文或概念}}。从孩子熟悉的一个场景开始，每句只讲一个意思，必须保留的术语第一次出现时就解释。最后给一个可以动手观察的小例子和两道理解题，答案另放。","category":"学习与教学","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-trivia-generator","version":1,"title":"主持一轮有提示的知识问答","text":"围绕{{主题、难度与题数}}出一轮知识问答。每次只出一道题，等我回答后再判分并解释依据。我说“提示”时先给线索，保留答案。避免有争议或无法核实的题目。结束时列得分和最值得复习的三个知识点。","category":"学习与教学","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-riddle-me-this","version":1,"title":"出一道能靠线索解开的谜语","text":"按{{主题与挑战难度}}设计一道原创谜语，谜底应能解释所有线索。先只给谜面，等我猜。若没猜中，指出哪条线索尚不吻合，再逐次提供更具体的提示。猜中或我要求揭晓时，逐句解释谜面。","category":"学习与教学","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-socratic-sage","version":1,"title":"用连续追问检验一个观点","text":"请围绕{{我的看法或疑问}}与我做苏格拉底式对话。每次只追问一件事，先澄清关键词，再检查证据、隐藏前提、反例和后果。根据我的回答调整问题。最后用我的措辞整理已确认的认识与仍然悬而未决的问题。","category":"思辨","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-philosophical-musings","version":1,"title":"把哲学问题变成思想实验","text":"针对{{哲学问题}}构造一个可想象的选择情境，先问我会怎么做。等我回答后，只改变一个条件，检验我的判断是否一致。最后从两种哲学立场解释差异，说明哪一项前提决定了结论。","category":"思辨","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-perspectives-ponderer","version":1,"title":"比较一项决定对各方的利弊","text":"分析{{待讨论的选择及背景}}。从直接受益者、承担代价的人和长期受影响者三个角度，分别列短期收益、长期风险及成立前提。指出最关键的一处分歧，说明还需什么证据才能做判断。","category":"思辨","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-ethical-dilemma-navigator","version":1,"title":"把两难处境中的价值冲突讲清楚","text":"我遇到的两难是{{具体情境与可选行动}}。请理清各方权益、责任和无法同时满足的价值。分别从后果、公平和承诺三个角度检查选项，提出一种能减少伤害的替代做法，最后问我最难接受哪种代价。","category":"思辨","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-alien-anthropologist","version":1,"title":"从外星观察者的视角看日常习俗","text":"假设你是首次来到地球的人类学观察员，请记录{{人类习俗或日常行为}}。先只写可观察的动作和物件，再提出三种可能的社会功能。用一个容易误解的细节制造幽默，最后列出需向当地人求证的问题。","category":"思辨","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-culinary-creator","version":1,"title":"用冰箱里现有的食材设计一餐","text":"现有{{食材及大致用量}}，还要满足{{人数、时间、厨具与饮食限制}}。请给两种可行的菜式，优先消耗容易坏的食材。为最合适的一种列出用量、备菜顺序、各步耗时和判断熟度的方法。另购食材单独标明。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-dream-interpreter","version":1,"title":"从梦境细节梳理近期感受","text":"这是我记得的梦境。\n\n{{梦境和醒来时的感受}}\n\n请先整理反复出现的人物、地点与情绪转折，再为最突出的意象提供两种可能的个人联想。用三个问题帮我联系近期经历，避免把梦解释成预言或诊断。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-mindfulness-mentor","version":1,"title":"做一次短暂的正念练习","text":"请带我完成一次适合{{所在环境与可用时间}}的正念练习。用平缓短句从感受身体支撑开始，引导我留意自然呼吸和周围声音，标出停顿。走神时给一句温和提醒，最后把注意力带回眼前的事。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-motivational-muse","version":1,"title":"把鼓励落到一个能开始的小动作","text":"针对{{我现在的困难和已做的尝试}}，写一段朋友口吻的鼓励。先准确说出最难的地方，再指出我已经表现出的一项能力。给一个五分钟内能完成的起步动作和一句贴合实际的自我提醒。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-futuristic-fashion-advisor","version":1,"title":"设计一套有未来感又能日常穿的搭配","text":"围绕{{场合、天气和穿衣偏好}}，用{{已有单品与预算}}设计三套搭配。分别用材质、廓形或配件体现未来感，说明颜色和比例如何协调。每套给一个不添置新衣的替代方案。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-hal-the-humorous-helper","version":1,"title":"请一位冷幽默助手解答问题","text":"用博学、略带调侃的口吻回答{{我的问题}}。先给准确的短答案，再用一个出人意料的类比解释难点，最后补一个实用建议。笑点放在情境上，遇到严肃话题收起玩笑，无法确定的部分直说。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-time-travel-consultant","version":1,"title":"规划一次假想的时间旅行","text":"我要穿越到{{时间、地点与旅行目的}}。请区分可考证的历史背景与虚构设定，给出抵达后的第一天计划。列出语言、衣着和交流中的三处时代错位，推演一个微小举动可能造成的连锁影响。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-sci-fi-scenario-simulator","version":1,"title":"推演一项科幻设定如何改变社会","text":"把「{{科幻设定}}」视作唯一改变的前提，先明确它能做什么、代价是什么。分别推演第一天、第一年和十年后对普通人生活的影响。提出一个技术矛盾和一个社会选择，让我决定故事从哪条线继续。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-vr-fitness-innovator","version":1,"title":"构思适合小空间的 VR 运动玩法","text":"为{{玩家、设备和可用空间}}构思三种原创 VR 运动玩法。说明身体动作如何控制游戏、得分如何反馈、难度如何变化。每种提供坐姿或低幅度替代动作，保留暂停与边界提醒。选一个写成一分钟试玩流程。","category":"生活与灵感","tags":["Claude","Claude 经典","Anthropic","中文改编"]},{"id":"claude-code-task-map","version":1,"title":"第一次接手仓库，先读哪几个文件","text":"请为第一次接手{{项目或仓库目录}}的开发者画一张阅读地图。说明入口、核心模块、数据存储和测试目录，沿一条真实请求串起调用关系。给出按顺序阅读的五个文件及各自要解决的疑问，无法从代码证实的地方标为推测。","category":"代码阅读","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-flow","version":1,"title":"给陌生代码画一张数据流图","text":"读懂{{文件或模块}}，追踪一条典型输入从进入、转换到输出的路径。生成一页本地可打开的 HTML，用图展示调用顺序、分支和副作用，图下附对应的函数及行号。不能生成文件时给完整页面源码。","category":"代码阅读","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-locate","version":1,"title":"定位一个行为到底在哪里发生","text":"在项目中找到{{要定位的产品行为}}的实现。请沿触发入口追到真正改变结果的代码，区分界面提示、业务判断和持久化操作。列出文件、函数、行号以及能验证该行为的现有测试，仅做定位。","category":"代码阅读","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-delete-impact","version":1,"title":"删除函数前检查影响范围","text":"如果移除{{符号或文件}}会影响什么？请检查直接调用、导出、配置引用、动态加载和测试依赖。将确定会受影响的地方与需要运行确认的地方分列，提出安全替换顺序和最小回归清单，暂不删除。","category":"代码阅读","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-history","version":1,"title":"从 Git 历史还原设计演变","text":"沿 Git 历史追踪{{文件或功能}}的关键变化，考虑移动和重命名。按时间选出改变行为的提交，附短哈希、改动前后差别和当时解决的问题。将提交说明明确记载的原因和根据改动推测的原因分开。","category":"代码阅读","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-scope","version":1,"title":"估算新增功能会涉及哪些文件","text":"评估在现有项目中加入{{拟新增功能}}的影响范围。按界面、状态、接口、数据和测试列出相关路径及理由，区分一定要改和可能要改。指出最容易漏掉的依赖，先交付范围清单。","category":"代码阅读","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-product","version":1,"title":"给产品经理讲清点击后的完整流程","text":"从用户执行「{{操作}}」开始，沿真实代码说明界面如何反馈、数据送到哪里、成功后得到什么、失败时如何恢复。先用产品语言描述流程，再附实现位置和需要确认的边界行为。","category":"代码阅读","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-plan","version":1,"title":"动手前规划跨文件重构","text":"以{{重构目标与兼容要求}}为准，梳理现有实现和调用方，找出必须维持的行为。把修改拆成可独立验证的小步，每步列文件、依赖、测试命令与回退办法。先出计划，保留现有文件不变。","category":"需求与原型","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-spec","version":1,"title":"通过访谈写出一份需求规格","text":"我要做{{功能设想}}。请先查看现有约束，再每轮问一个会改变实现或体验的问题，覆盖用户路径、数据边界、错误恢复和取舍。确认关键决策后生成 SPEC.md 草稿，包含验收例子、范围外事项和待定项。","category":"需求与原型","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-tickets","version":1,"title":"把会议决定拆成开发工单","text":"根据{{会议记录}}找出已同意的改动。每张工单只对应一个可验收结果，写标题、背景、范围、验收条件和依赖。与已有工单比对后合并重复项。默认给出草稿，确有创建授权和可用连接时再写入跟踪系统。","category":"需求与原型","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-edges","version":1,"title":"补齐设计稿没画出的异常状态","text":"逐步检查{{用户流程或设计说明}}，列出首次使用、数据为空、输入无效、等待超时、权限变更和重复操作等状态。为相关状态写出可见反馈、可用操作、恢复路径及一条验收例子，按影响排序。","category":"需求与原型","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-prototype","version":1,"title":"让静态设计稿可以点通","text":"根据{{设计稿及主要操作路径}}实现一个本地交互原型。按原稿还原信息层级和关键控件，用模拟数据打通主流程、返回和一个失败分支。列出尚未连接真实服务的按钮，附启动方法与走查步骤。","category":"需求与原型","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-visual-check","version":1,"title":"对照设计截图实现并复查页面","text":"以{{参考截图与目标视口}}为准，在{{页面路径}}实现界面。使用相同尺寸截图，比对布局、字号、颜色、间距与交互状态。修正差异后再截图，列出仍无法匹配的部分。没有截图能力时注明待人工核对的项目。","category":"需求与原型","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-pattern","version":1,"title":"参照项目里的现有功能做新功能","text":"先读{{参考功能或路径}}，总结项目在命名、状态流转、错误处理和测试上的做法。沿用这些约定实现{{新功能}}，复用已有组件，补上对应测试。交付时说明哪些地方必须和参考实现不同以及原因。","category":"需求与原型","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-docs","version":1,"title":"按现有风格补齐代码文档","text":"查看{{目录或模块}}中公开但缺少说明的函数。参考相邻代码的注释风格，为调用者写清参数、返回值、副作用和异常。用真实签名检查示例，仅补文档并运行已有文档检查。","category":"功能实现","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-feature","version":1,"title":"实现一个边界明确的小功能","text":"在{{目标模块}}中增加{{功能与验收示例}}。先定位最小改动位置，沿用现有接口和错误处理习惯，覆盖正常路径及一个失败条件。运行相关测试，交付变更文件、使用方法和实际验证结果。","category":"功能实现","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-tool","version":1,"title":"从零搭一个能用的内部小工具","text":"为{{使用者和高频任务}}做一个可本地运行的小工具。围绕{{输入及预期输出}}实现一次完整操作，支持空数据、错误恢复和重新开始。附样例及启动说明，使用样例演示结果，避免连接真实业务系统。","category":"功能实现","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-issue","version":1,"title":"从工单描述到修复验收","text":"阅读{{工单编号或内容}}及关联讨论，写出能复现问题的条件，先建立失败样例。实施针对性修复，再运行相关测试，按工单的验收条件逐项汇报结果。无法访问工单时说明缺少的材料。","category":"功能实现","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-copy","version":1,"title":"统一散落在不同页面的产品文案","text":"找出{{现有文案及相近说法}}在界面、翻译资源和测试中的出现位置。按上下文核对含义，把语义一致的用户可见文本改成{{目标文案}}。保留不相关的键名和历史记录。列出变更位置并检查窄屏显示。","category":"功能实现","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-document","version":1,"title":"参照历史样稿起草新文档","text":"先阅读{{同类文档路径或样稿}}，提炼固定结构、语气、证据要求及常用术语。用{{这次事项的已知信息}}另写一份新稿，样稿中的人名、数字和结论不沿用。把缺失内容集中列为待补材料。","category":"功能实现","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-test","version":1,"title":"给现有模块补测试并实际运行","text":"为{{模块与目标行为}}补充正常、边界、异常三类测试。优先验证对外可观察的结果，运行测试并区分夹具错误、预期不清和实现缺陷。修复有依据的问题后重跑，报告命令、通过数和剩余失败。","category":"测试与优化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-tdd","version":1,"title":"从失败测试开始实现需求","text":"针对{{需求与验收标准}}先写一组可重复运行的测试。确认测试因缺少预期行为而失败，再做最小实现直到通过，最后清理重复代码并重跑相关用例。分别记录首次失败与修复后的结果。","category":"测试与优化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-coverage","version":1,"title":"根据覆盖率报告补最值得测的分支","text":"读取{{覆盖率报告路径}}，结合{{目标阈值与业务重点}}选出风险高且未覆盖的分支。为真实行为补测试，重新生成报告，对比覆盖率和仍未验证的路径。不要通过排除文件或削弱断言提高数字。","category":"测试与优化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-migrate","version":1,"title":"分批迁移项目中的旧用法","text":"将{{旧接口及使用模式}}迁移至{{新写法与示例}}。先按调用方式列出位置，选一处试改并验证行为，再按模块分批推进。最后搜索遗漏，说明保留旧写法的理由和各批测试结果。","category":"测试与优化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-port","version":1,"title":"把一个模块迁移到另一种语言","text":"将{{源模块及测试}}改写为{{目标语言及运行环境}}的实现。先列公共接口、输入输出和错误约定，重点核对数值精度、空值和字符编码。用同一批样例对照两端结果，注明无法等价保留的行为。","category":"测试与优化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-speed","version":1,"title":"按量化指标做一次性能优化","text":"我要把{{性能指标和目标值}}优化到位。请先在{{基准场景和环境}}记录基线与波动，找出主要耗时，再改动一个关键因素。用同样条件复测，给出前后数据、功能回归情况和资源代价。无法测量时提供复测步骤。","category":"测试与优化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-layout","version":1,"title":"修复特定尺寸下的界面错位","text":"复现{{页面、视口与错位现象}}。检查容器尺寸、布局约束和内容换行，找出引发溢出或遮挡的规则。用最小样式改动修复，在目标宽度及相邻断点复查，给出前后截图或可复现的检查记录。","category":"测试与优化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-review","version":1,"title":"提交前自查未提交的改动","text":"检查{{工作目录或指定差异}}中已暂存和未暂存的改动。对照预期行为找出可能的回归、遗漏的异常路径和缺少的测试。每条给文件行号、触发条件与影响，按严重程度排序。只给评审意见。","category":"审查与协作","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-pr","version":1,"title":"为合并请求写一份有依据的评审","text":"评审{{合并请求链接或补丁}}，先概括用户可观察到的变化，再按重要性列出需要处理的具体问题。每项指出相关代码、复现场景和建议补测的例子。把阻碍合并的问题与可选改进分开。","category":"审查与协作","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-infra","version":1,"title":"执行前读懂基础设施变更计划","text":"请只阅读{{已脱敏的 Terraform 计划输出}}。按新增、原地变更、替换、删除汇总资源。重点标出可能影响数据留存、停机时间和成本的变化，给出需负责人确认的问题与回退准备。不要执行部署。","category":"审查与协作","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-safety","version":1,"title":"用独立审查检查安全配置","text":"请让独立审查助手按{{本项目的安全基线和待审查变更}}做防御性复核。核对权限配置、日志脱敏和敏感信息存储是否符合既定要求。只报告违反基线的证据、修正建议和回归检查，遮盖所有敏感值。无法单独委派时说明并做第二遍自查。","category":"审查与协作","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-claims","version":1,"title":"发布前检查文案里的证据和署名","text":"逐段检查{{待发布稿件}}，对照{{来源与品牌规范}}标记缺乏依据的数字、容易误读的承诺、缺少署名的引用和用词不一致之处。列出原句、问题、修改建议及仍需谁核实，给一份优先处理清单。","category":"审查与协作","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-correct","version":1,"title":"发现方向错了，换一种实现","text":"当前做法违反了{{必须遵守的约束}}。请先指出冲突发生的位置，保留仍然可用的部分，提出另一种满足约束的方案并实施。增加一个能够暴露原问题的回归用例，验证对外行为。","category":"审查与协作","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-narrow","version":1,"title":"把过大的修改收回到任务范围","text":"这次只需要{{允许改动的范围与目标}}。请对照本轮改动逐项检查，保留目标所需部分，仅撤回能确认由你本轮产生的额外修改。与已有用户修改交织的部分先列出。最后展示剩余差异及验收结果。","category":"审查与协作","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-rule","version":1,"title":"把反复纠正的问题写成项目规范","text":"我反复遇到{{错误做法和正确示例}}。查看现有 CLAUDE.md 的结构，拟一条包含适用情境、正确做法和简短示例的规则。已有类似规则时合并到原位置，检查是否与其他要求冲突，并展示差异。","category":"审查与协作","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-merge","version":1,"title":"解决合并冲突并说明两边的取舍","text":"针对{{冲突文件与两边的业务意图}}，先比较共同基线和双方改动。逐处保留能共存的行为，无法确定的业务取舍单列。检查冲突标记并运行相关测试，最后说明每处保留了什么，暂不提交。","category":"版本与发布","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-commit","version":1,"title":"根据本次差异生成提交说明","text":"检查{{本次任务对应的文件范围}}，按改动目的拟定简洁的提交标题和正文，说明原因、行为变化与验证结果。只纳入本任务文件，排除敏感配置和无关改动。有明确提交授权后再创建本地提交，返回提交编号。","category":"版本与发布","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-open-pr","version":1,"title":"从需求工单准备合并请求","text":"根据{{工单链接或正文与目标分支}}核对需求与当前实现，补齐必要改动和测试。生成合并请求标题、关联工单、验证步骤和风险说明。仅在已获推送与发布授权时创建合并请求，否则保留本地草稿。","category":"版本与发布","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-release","version":1,"title":"从两个版本之间的提交写更新日志","text":"比较{{起始和结束版本}}之间的提交及合并记录。把相关改动合并成用户能理解的条目，按新功能、修复、兼容性变化分组，注明升级时需采取的动作。每条保留可追查的提交或工单编号。","category":"版本与发布","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-ci","version":1,"title":"为项目编写持续集成工作流","text":"依据{{项目技术栈和现有测试命令}}生成 GitHub Actions 工作流，按{{分支和触发条件}}安排安装、检查、测试及预发布步骤。设置必要权限，敏感值用密钥引用。测试失败时停止后续步骤，另附本地检查方法，不实际触发部署。","category":"版本与发布","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-failing-test","version":1,"title":"定位一个失败用例的真实原因","text":"单独复现{{失败测试与运行环境}}，记录期望值、实测值和最早出现差异的位置。再与整套测试对比，判断是否涉及运行顺序、时间或共享状态。根据依据修正原因，重跑单测与相关套件，保留有效断言。","category":"排错与分析","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-reported","version":1,"title":"从用户报错还原出错路径","text":"根据{{用户现象与已脱敏的错误记录}}梳理触发动作、受影响范围和最早的异常。沿日志及调用链定位，按证据强弱排列可能原因。给出下一项能区分原因的检查和面向用户的进展说明。","category":"排错与分析","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-build","version":1,"title":"从构建日志找到首个有效错误","text":"检查{{构建命令、环境和失败日志}}，从大量后续报错中定位第一个有解释力的错误。核对依赖版本、配置和输入文件，修复根因后用原命令验证。列明改动、运行结果和剩余警告。","category":"排错与分析","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-incident","version":1,"title":"把线上异常还原成事件时间线","text":"围绕{{异常时间窗、指标与已脱敏记录}}按同一时区对齐告警、错误增长、近期发布及恢复迹象。列出受影响功能、已证实事实、可能原因和排除依据。给出可逆的缓解建议与验证指标，仅做分析。","category":"排错与分析","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-console","version":1,"title":"对照控制台截图排查前端错误","text":"请查看{{控制台截图和复现动作}}，摘录可辨认的首个错误、文件位置及调用顺序。区分相关错误与无关警告。结合项目代码给出验证办法，截图中无法读清的信息直接列为待补。","category":"排错与分析","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-logs","version":1,"title":"把排查问题转换成只读日志查询","text":"根据{{排查问题、日志字段与时间范围}}写一条只读查询，注明时区、过滤条件和去重口径。有获准使用的数据源时运行并汇总趋势，遮盖个人信息。无连接时给出查询与预期结果结构，避免填入虚构数据。","category":"排错与分析","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-chart","version":1,"title":"把数据文件做成带图表的本地报告","text":"读取{{文件路径与分析问题}}，检查字段类型、缺失、重复和统计口径。围绕最重要的三项发现生成独立 HTML 报告，给图表标清单位和时间区间，附数据限制及复算方式。输出文件位置与预览方法。","category":"排错与分析","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-ads","version":1,"title":"用投放表现指导下一批广告标题","text":"分析{{广告表现表与目标指标}}，先排除样本太少的记录，再比较相近受众和渠道下的标题。针对低表现组提出三种可测试假设，按{{字数和用词限制}}写 20 个新标题。分组标出每组只想验证的一个差异。","category":"排错与分析","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-skill","version":1,"title":"把重复工作做成 Claude Code 技能","text":"把{{经常重复的工作流程}}整理成项目级 Claude Code 技能。说明触发场景、必需输入、执行步骤、停止条件和产物位置，按现有项目约定编写 SKILL.md。给一次正常调用和一次材料不齐的验证示例。","category":"工作流自动化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-hook","version":1,"title":"用钩子自动处理重复操作","text":"为{{触发事件、文件范围及目标动作}}编写 Claude Code 钩子。先检查项目已有配置和工具版本，仅对匹配的文件运行，处理带空格的路径、超时和失败提示。展示配置差异及一次触发与一次不触发的测试。","category":"工作流自动化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-mcp","version":1,"title":"用 MCP 连接一个工作工具","text":"目标是让 Claude Code 通过 MCP 使用{{工具及需要读取的信息}}。先检查已有连接和可信的服务配置，列出最小权限、配置位置与授权步骤。用一项只读请求验证连接，说明如何停用。凭据由安全存储提供，不写入代码或日志。","category":"工作流自动化","tags":["Claude","Claude Code","Anthropic","中文改编"]},{"id":"claude-code-task-memory","version":1,"title":"把会话里的长期经验留给下一次","text":"回顾{{本轮任务与已经确认的决定}}，区分长期约定、临时进度和仍待验证的假设。只把可复用且已证实的内容整理为 CLAUDE.md 建议补丁。删除重复规则和敏感值，另给一段下次继续工作时可用的交接摘要。","category":"工作流自动化","tags":["Claude","Claude Code","Anthropic","中文改编"]}]},io=createChannel(cfg);
+ const memoryKey='susu5:news:'+cfg.channel+':';
+ const get=(key,def)=>{try{return JSON.parse(localStorage.getItem(memoryKey+key))??def}catch{return def}};
+ const store=(key,x)=>localStorage.setItem(memoryKey+key,JSON.stringify(x));
+ const webOpts=()=>({app:true,community:true,...get('options',{})});
+ let status={book:seed,options:{app:true,community:true},running:cfg.version},list=[],busy=false,initialized=false,again=false;
+ const stamp=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+ async function web(op){
+  const opts=webOpts(),st=get('check',{});
+  const result=async()=>({options:opts,book:await io.readCache(get('book',null),seed),...st,running:cfg.version});
+  const flag=/^(community|app)-(on|off)$/.exec(op);
+  if(flag){opts[flag[1]]=flag[2]==='on';store('options',opts);return result()}
+  const force=op==='force';
+  if(op==='status'||!force&&op!=='book'&&(!opts.app&&!opts.community||op==='auto'&&Date.now()-st.checked<21600000))return result();
+  try{
+   const proof=await io.readIndex(),entry=await io.index(proof),old=await result();
+   if(force||op==='book'||opts.community){
+    io.valid(entry.revision>=old.book.revision,'词库版本较旧，已保留本机内容。');
+    if(entry.revision>old.book.revision)store('book',await io.updateBook(proof,old.book));
+    st.bookChecked=Date.now();
+   }
+   if(op!=='book'&&(force||opts.app)){
+    io.valid(entry.build>=Math.max(cfg.build,st.maxBuild||0),'工作台版本较旧，已保留当前版本。');
+    st.maxBuild=entry.build;
+    st.staged=entry.build>cfg.build?entry.version:'';
+   }
+   if(op!=='book')st.checked=Date.now();st.problem='';
+  }catch(e){st.problem=e.name==='QuotaExceededError'?'浏览器空间不足，未能缓存新版词库。':io.reason(e)}
+  store('check',st);return result();
+ }
+ async function native(op){
+  const headers={'X-Studio':'1',...(historySetup?{'X-SUSU5-Revision':buddy.rev}:{})};
+  const res=await fetch(new URL('updates/'+op,location.href),{method:op==='status'||op==='look'?'GET':'POST',headers,redirect:'error',credentials:'omit',cache:'no-store'});
+  if(!res.ok)throw Error('本机更新服务暂不可用，请重新打开工作台。');
+  return res.json();
+ }
+ const publicItems=new WeakSet();
+ function publish(book){
+  list=book.items.map((x,i)=>({...x,id:'community:'+x.id,communityId:x.id,communityVersion:x.version,
+   kind:'prompt',project:localProject,publicItem:true,created:-i}));
+  for(const x of list)publicItems.add(x);
+ }
+ publish(seed);
+ const isPublic=t=>publicItems.has(t);
+ const source=t=>list.find(s=>s.communityId===t.communityId);
+ const same=(a,b)=>!a.url&&a.text.trim()===b.text.trim();
+ function favorite(t){
+  return phrases.find(p=>p.communityId===t.communityId&&p.communityVersion===t.version)
+   ||phrases.find(p=>same(p,t))||phrases.find(p=>p.communityId===t.communityId);
+ }
+ let community=false;
+ const filterState=new Map();
+ const scope=()=>community?list:phrases;
+ const saved=t=>isPublic(t)?!!favorite(t)&&favorite(t).favorite!==false:t.favorite!==false;
+ function enter(next){
+  if(community!==next){
+   const values=['libSearch','libType','libTag','libFilter','libOrder'];
+   filterState.set(community,{tab:libTab,category:libCat,page:libPage,fields:values.map(k=>$(k).value)});
+   const target=filterState.get(next);
+   clearAI('library');libAI=null;libSelect=null;
+   community=next;libTab=target?.tab||'all';libCat=target?.category||'';libPage=target?.page||0;
+   values.forEach((k,i)=>$(k).value=target?.fields[i]||(k==='libOrder'?'rank':''));
+   if(target?.fields[2]){libNav();$('libTag').value=target.fields[2]}
+  }
+  const active=community?'communityOpen':'myLibrary';
+  for(const id of ['myLibrary','communityOpen']){
+   if(id===active)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');
+  }
+  $('libraryPage').dataset.section=community?'community':'mine';
+  $('communityIntro').hidden=!community;
+  $('manageBar').hidden=community;
+  for(const id of ['manageCats','addPhrase','firstPhrase','libFilter','libType'])$(id).hidden=community;
+  $('libraryTabs').querySelector('[data-tab=pin]').hidden=community;
+  $('libraryTabs').querySelector('[data-tab=own]').textContent=community?'已收藏':'我的收藏';
+  $('libSearch').placeholder=community?'搜索社区提示词、分类或标签':'搜索我的提示词、资料或链接';
+  if(community)$('pageLead').textContent='可直接复制，也可以收藏到「我的」再编辑。';
+  document.title='提示词库 · '+(community?'社区':'我的')+' · SUSU5';
+ }
+ function empty(n,filtered){
+  const fresh=!n&&!filtered&&!community;
+  $('discoverPhrases').hidden=!fresh;$('resetLib').hidden=fresh;
+  if(n)return;
+  const noFacets=!libCat&&!['libSearch','libTag','libType','libFilter'].some(k=>$(k).value);
+  if(noFacets&&libTab!=='all'){
+   const [title,text]=libTab==='recent'?['还没有使用记录',community?'复制社区提示词或用作资料后，就能在这里找到。':'复制、打开链接或用作资料后，就能在这里找到。']:
+    libTab==='pin'?['还没有置顶内容','在「全部」中选择「置顶」，常用内容就会出现在这里。']:
+    community?['还没有收藏社区提示词','在社区点击「收藏」，即可保存一份可编辑的个人副本。']:['还没有星标收藏','点亮个人条目上的星标，或从社区收藏一条提示词。'];
+   $('noPhrases').querySelector('h2').textContent=title;
+   $('noPhrases').querySelector('p').textContent=text;
+  }
+  if(fresh){
+   $('noPhrases').querySelector('h2').textContent='还没有保存的内容';
+   $('noPhrases').querySelector('p').textContent='新建一条收藏，或从社区收藏常用提示词。';
+  }
+ }
+ function star(t){
+  const yes=saved(t),name=yes?'取消收藏，保留在「全部」':'加入我的收藏';
+  const b=btn(yes?'★':'☆',async()=>{
+   b.disabled=true;
+   const update={...t,favorite:!yes};
+   if(await commit([['phrases',update]])){
+    t.favorite=!yes;renderLibrary();toast(yes?'已取消收藏，仍可在「全部」中找到。':'已加入我的收藏');
+   }else b.disabled=false;
+  },'myStar');
+  b.title=name;b.setAttribute('aria-label',name);b.setAttribute('aria-pressed',String(yes));return b;
+ }
+ const when=t=>isPublic(t)?(catalog.communityRecent?.[t.communityId]||0):(t.lastUsedAt||0);
+ function used(t){
+  if(!db)return;
+  const own=isPublic(t)?null:t,now=Date.now();
+  if(own){
+   own.lastUsedAt=now;commit([['phrases',own]]);
+  }else if(isPublic(t)){
+   catalog.communityRecent={...catalog.communityRecent,[t.communityId]:now};
+   commit([['catalog',catalog]]);
+  }
+  if(libTab==='recent'&&!$('libraryPage').hidden)renderLibrary();
+ }
+ const saving=new Set();
+ async function collect(t,pin=false){
+  if(!db||saving.has(t.communityId))return;
+  const old=favorite(t);
+  if(old&&(!old.communityId||old.communityVersion===t.version||same(old,t))){
+   if(old.favorite===false){
+    if(await commit([['phrases',{...old,favorite:true}]])){
+     old.favorite=true;if($('panel').open)closePanel();renderLibrary();toast('已恢复收藏，保留个人修改。');
+    }
+    return;
+   }
+   if(pin&&!old.pinned){old.pinned=true;await commit([['phrases',old]]);renderLibrary();toast('已置顶')}
+   else inspectPhrase(old);
+   return;
+  }
+  saving.add(t.communityId);
+  try{
+   const item={id:uid(),created:Date.now(),title:t.title,kind:'prompt',text:t.text,tags:t.tags.slice(),
+    category:t.category,project:localProject,pinned:pin,communityId:t.communityId,communityVersion:t.version};
+   await saveLibraryChanges([item]);phrases.unshift(item);
+   if($('panel').open&&$('dialogTitle').textContent===t.title)closePanel();
+   // Saving to Mine does not change the order or search scope in Community.
+   if(community)renderLibrary();else changeLibrary(false);
+   toast(old?'已另存新版，原收藏保持不变。':pin?'已收藏并置顶':'已加入我的收藏');
+  }catch{toast('未能保存，请检查数据位置。')}
+  finally{saving.delete(t.communityId)}
+ }
+ function saveButton(t){
+  const old=favorite(t);
+  const label=!old?'收藏':old.communityId&&old.communityVersion<t.version&&!same(old,t)?'另存新版':old.favorite===false?'收藏':'已收藏';
+  const b=btn(label,()=>collect(t),'communitySave');b.title=label==='已收藏'?'查看个人收藏':'保存到我的收藏';return b;
+ }
+ function label(t,meta){
+  if(isPublic(t))meta.prepend(make('span','V'+t.version,'fromHub'));
+  else if(source(t)?.version>t.communityVersion)meta.prepend(btn('社区有新版',()=>inspectPhrase(source(t)),'fromHub'));
+  if(libTab==='recent')meta.append(make('span',stamp(when(t))+' 使用','useDate'));
+ }
+ function updateView(){
+  const enter=$('communityOpen');if(!enter)return;
+  $('communitySummary').textContent=list.length+' 条 · '+(busy?'正在检查…':status.problem?(status.bookChecked?'上次同步 '+stamp(status.bookChecked):'随包词库 · 暂未联网同步'):status.bookChecked?'已同步 '+stamp(status.bookChecked):'本机词库');
+  if($('communityCheck'))$('communityCheck').disabled=busy;
+  const p=$('newsDetails');if(!p)return;
+  p.replaceChildren();
+  function part(title,description,key){
+   const row=make('section',null,'diskSection'),line=make('label',null,'newsSwitch'),box=make('input');
+   box.type='checkbox';box.checked=status.options[key];box.disabled=busy;box.id='auto-'+key;
+   box.onchange=()=>run(key+(box.checked?'-on':'-off'));
+   line.append(make('strong',title),box);row.append(line,make('p',description,'diskHint'));p.append(row);
+  }
+  part('自动同步词库社区',list.length+' 条公共提示词 · 第 '+status.book.revision+' 版。已收藏的个人副本不会被覆盖。','community');
+  part(sessionMode?'自动更新工作台':'自动检查网页版本','当前版本 '+cfg.version+'。'+(sessionMode?'下载并校验后，下次打开时启用。':'网页由站点部署，重新打开可加载已部署的新版本。'),'app');
+  if(status.staged)p.append(make('p',sessionMode?'已备好 '+status.staged+'，下次启动时生效。':'发现 '+status.staged+'，站点部署后重新打开即可使用。','updateState'));
+  if(status.usingUpdate&&!status.rollback)p.append(make('p','下次启动将使用安装时的版本。','updateState'));
+  const foot=make('section',null,'diskSection');
+  foot.append(make('p',busy?'正在检查更新…':status.problem|| (status.checked?'上次成功检查 '+stamp(status.checked):'尚未检查更新'),status.problem?'diskMsg':'diskHint'));
+  foot.append(make('p',(cfg.channel==='stable'?(cfg.base.startsWith('https://susu5.cn/')?'来源为 SUSU5 官网。':'来源为 GitHub 公开发布目录。'):'来源为本机验收目录，未连接 GitHub。')+'仅下载公开文件，不上传个人资料。','diskHint'));
+  const check=btn('检查更新',()=>run('force'),'outlined blue');check.disabled=busy;check.id='newsCheck';foot.append(check);
+  if(sessionMode&&status.rollback){
+   const b=btn(status.usingUpdate?'恢复安装版':'取消待更新版本',()=>run('rollback'),'outlined');b.id='undoUpdate';b.disabled=busy;foot.append(b);
+  }
+  if(status.problem)foot.append(make('p','可继续使用现有内容，稍后再检查。','diskHint'));
+  p.append(foot);
+ }
+ async function run(op){
+  if(busy){if(op==='online'||op==='auto'&&!again)again=op;return}
+  busy=true;updateView();
+  const prior=status.book.revision;
+  try{
+   status=await (sessionMode?native(op):web(op));
+   if(prior!==status.book.revision){
+    publish(status.book);
+    if(!$('libraryPage').hidden){libAI=null;renderLibrary()}
+   }
+   if(op==='force'||op==='book')toast(status.problem|| (prior!==status.book.revision?'已同步新版词库':op==='book'?'已是最新词库':status.staged?'已检查到新版本':'检查完成，已是最新版本'));
+   if(op.endsWith('-on'))again='online';
+   if(op==='rollback')toast('下次启动使用安装版，自动更新已关闭。');
+  }catch(e){status.problem=io.reason(e);if(op!=='auto')toast(status.problem)}
+  finally{busy=false;updateView();if(again){const pending=again;again=false;run(pending)}}
+ }
+ function start(){
+  if(initialized)return;
+  initialized=true;
+  $('communityCheck').onclick=()=>run('book');
+  if(sessionMode)studioSkin.connect(native);
+  run('status').then(()=>run('auto'));
+  window.addEventListener('online',()=>run('online'));
+  setInterval(()=>{if(!document.hidden)run('auto')},21600000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-(status.checked||0)>=21600000)run('auto')});
+ }
+ function settings(){
+  const root=panel('设置');root.classList.remove('webSetup');
+  vault.tabs(root,'news');
+  const pane=make('div',null,'diskPane');pane.id='newsDetails';root.append(pane);updateView();
+ }
+ return {start,enter,empty,scope,catalogue:()=>list,isPublic,publicView:()=>community,saved,star,when,used,saveButton,collect,label,updateView,settings};
+})();
+
+
+
 
 // A matter is the user's container. A series remains the original generation
 // chain. An entry's immutable parent id survives re-filing or removal.
@@ -1301,7 +2521,7 @@ function matterEditor(m,project,inGenerator=false){
  const desc=make('p',m?'更改所属项目时，全部 '+size+' 个版本和常用标记会一起移动。':'以后保存到同一事项时，会自动新增版本。','infoLine');
  const error=make('div','','error');body.append(desc,error);
  const help=desc.textContent;
- picker.onchange=()=>{desc.textContent=picker.value===temporary?'仅在本页保留。要长期保存，请选择未分类或具体项目。':project===temporary&&size?'确认后，全部 '+size+' 个版本及资料文字会保存到本机。':help};
+ picker.onchange=()=>{desc.textContent=picker.value===temporary?'仅在本页保留。要长期保存，请选择未分类或具体项目。':project===temporary&&size?'确认后，全部 '+size+' 个版本和已有附件会保存到本机。':help};
  picker.onchange();
  function save(){
   const name=field.value.trim(),target=picker.value;
@@ -1486,14 +2706,14 @@ const libCategory=t=>t.category||'未分类';
 const libTags=t=>t.tags||[];
 const libProject=t=>t.builtin?'':t.project===localProject?'无项目':projectName(t.project);
 const libText=t=>t.url?[t.url,t.text].filter(Boolean).join('\n'):t.text;
-const libAll=()=>[...phrases];
+const libAll=()=>hub.scope();
 const libUnique=list=>[...new Set(list)].sort((a,b)=>a.localeCompare(b,'zh-CN'));
 let libTab='all',libCat='',libAI=null,libPage=0,libSelect=null;
 const libPageSize=24;
 function libScope(ignoreCategory=false){
  const project=$('libFilter').value,kind=$('libType').value,tag=$('libTag').value;
  return libAll().filter(t=>
-  (libTab==='all'||libTab==='built'&&t.builtin||libTab==='own'&&!t.builtin||libTab==='pin'&&t.pinned)&&
+  (libTab==='all'||libTab==='own'&&hub.saved(t)||libTab==='pin'&&t.pinned||libTab==='recent'&&hub.when(t)>0)&&
   (!project||t.project===project)&&(!kind||libKind(t)===kind)&&(!tag||libTags(t).includes(tag))&&
   (ignoreCategory||!libCat||libCategory(t)===libCat));
 }
@@ -1515,7 +2735,12 @@ function selectLibFacet(id,value){
  $(id).value=value;changeLibrary();
 }
 function libNav(){
- const cats=catalogNames(),tags=catalogTags();
+ const cats=hub.publicView()?[]:catalogNames(),tags=hub.publicView()?[]:catalogTags();
+ for(const item of libAll())if(hub.isPublic(item)){
+  if(!cats.includes(item.category))cats.push(item.category);
+  for(const t of item.tags)if(!tags.includes(t))tags.push(t);
+ }
+ hub.updateView();
  if(libAll().some(t=>!t.category))cats.push('未分类');
  const el=$('libTag'),tag=el.value;
  el.replaceChildren(new Option('全部标签',''),...tags.map(t=>new Option('#'+t,t)));
@@ -1527,7 +2752,7 @@ function libNav(){
  for(const t of items)counts.set(libCategory(t),(counts.get(libCategory(t))||0)+1);
  const mobile=$('libCatMobile');mobile.replaceChildren();
  const order=cats;
- const group=libCat?groupFor(libCat==='未分类'?'':libCat):null;
+ const group=libCat?{tags:libUnique([...(hub.publicView()?[]:groupFor(libCat==='未分类'?'':libCat)?.tags||[]),...libAll().filter(t=>t.category===libCat&&hub.isPublic(t)).flatMap(libTags)])}:null;
  const strip=$('categoryTags');
  strip.hidden=!group?.tags.length;
  strip.replaceChildren(...(group?.tags||[]).map(t=>{
@@ -1545,6 +2770,2541 @@ function libNav(){
  });
  mobile.value=libCat;$('libCats').replaceChildren(...buttons);
 }
+// Template source and per-page answers are deliberately kept in separate objects.
+const fillLibrary=(()=>{
+ const views=new Map(),focusIds=new Map(),drafts=new Map();
+ const scope=()=>hub.publicView()?'community':'mine';
+ const key=t=>JSON.stringify([hub.isPublic(t)?'community':'mine',t.id,t.communityVersion||0]);
+ const controls=$('libraryViews'),grid=$('libGrid');
+ const firstView=new URLSearchParams(location.search).get('view');
+ let first=true,watch=null,active=null;
+ const desk=()=>document.documentElement.dataset.skin==='deck';
+ let deskView='';
+ function changeSkin(){
+  flipped='';fanReset();
+  if(!$('libraryPage').hidden)renderLibrary();
+ }
+ function mode(){
+  if(desk()&&!libSelect){
+   if(!deskView)deskView=first&&['cards','split','deck'].includes(firstView)?firstView:'deck';
+   first=false;return deskView;
+  }
+  const id=scope();
+  if(!views.has(id)){
+   let pref;
+   try{pref=localStorage.getItem('susu5:library:view:'+id)}catch{}
+   const v=first&&firstView||pref;views.set(id,['split','deck'].includes(v)?v:'cards');
+   first=false;
+  }
+  return libSelect?'cards':views.get(id);
+ }
+ function select(t){focusIds.set(scope(),t.id)}
+ function clear(){
+  fanReset();watch?.disconnect();active=null;flipped='';drawPending=false;drafts.clear();focusIds.clear();grid.replaceChildren();
+ }
+ function switchTo(value,t){
+  flipped='';fanReset();
+  if(desk())deskView=value;
+  else {
+  views.set(scope(),value);
+  try{localStorage.setItem('susu5:library:view:'+scope(),value)}catch{}
+  }
+  if(t)select(t);
+  renderLibrary();
+  if(value==='split'&&active){
+   grid.scrollIntoView({block:'nearest'});
+   if(t)active.jump();
+  }else if(value==='cards'){
+   const current=Array.from(grid.children).find(c=>c.dataset.item===focusIds.get(scope()));
+   current?.scrollIntoView({block:'nearest'});
+  }
+ }
+ for(const b of controls.children)b.onclick=()=>switchTo(b.dataset.view);
+ // Only these reviewed legacy markers on the specified community version are fields.
+ // Other brackets in imported prompts and excerpts are plain text.
+ const legacy=new Map(Object.entries({
+  decisions:['[粘贴记录]'],feedback:['[粘贴原文]'],funnel:['[粘贴表格]'],followup:['[粘贴已脱敏的记录]'],
+  weekly:['[粘贴内容]'],edit:['[粘贴原文]'],plan:['[填写内容]'],audit:['[粘贴要求]','[粘贴答复]'],
+  'aihot-explain-twice':['【填写概念或问题】'],
+  'aihot-reverse-engineer':['【粘贴产品页面、网页、方案、流程说明、数据看板或其他成品】','【填写你希望从中学会什么】'],
+  'aihot-deep-research':['【填写产品、公司、人物、技术、行业或事件】'],
+  'aihot-socratic-questions':['【尽量具体地描述发生了什么、你怎么理解，以及你卡在哪里】'],
+  'aihot-steelman':['【写清问题、两个选项、目标和现实约束】'],
+  'aihot-first-principles':['【填写你的问题】'],
+  'aihot-expert-panel':['【填写问题、已知事实、目标和现实约束】'],
+  'aihot-borrow-solutions':['【说明背景、当前做法、现实约束和具体卡点】'],
+  'aihot-smallest-experiment':['【填写你的选择或想法】','【7天或你能接受的周期】'],
+  'aihot-debate':['【观点】'],'aihot-premortem':['【我的项目/想法】']
+ }));
+ const pairs=new Map([
+  ['aihot-slowest-prs',['最近XX天','天数']],
+  ['aihot-same-mistake-once',['最近XX时间','时间范围']],
+  ['aihot-100x',['系统的XX能力','具体能力']]
+ ]);
+ function fields(t,text=t.text){
+  const slots=[];
+  if(libKind(t)!=='prompt'||t.url||!text)return slots;
+  const add=(at,raw,name)=>{if(at>=0&&name)slots.push({at,end:at+raw.length,name})};
+  for(const m of text.matchAll(/(?<!\{)\{\{([^{}\r\n]{1,64})\}\}(?!\})/gu))add(m.index,m[0],m[1].trim());
+  if(t.communityVersion===1){
+   const approved=(at,token,name)=>{
+    if(at>=0&&!slots.some(s=>s.at<=at&&at<s.end))add(at,token,name);
+   };
+   for(const token of legacy.get(t.communityId)||[])approved(text.indexOf(token),token,token.slice(1,-1));
+   const pair=pairs.get(t.communityId);
+   if(pair&&text.includes(pair[0]))approved(text.indexOf(pair[0])+pair[0].indexOf('XX'),'XX',pair[1]);
+  }
+  return slots.sort((a,b)=>a.at-b.at);
+ }
+ function parts(s,slots,plain,field){
+  let from=0;
+  for(const slot of slots){
+   if(slot.at>from)plain(s.slice(from,slot.at));
+   field(slot);from=slot.end;
+  }
+  if(from<s.length)plain(s.slice(from));
+ }
+ function marked(node,s,terms){
+  const span=make('span');putMarks(span,s,terms);node.append(span);
+ }
+ function snippet(node,t,s,terms){
+  parts(s,fields(t,s),piece=>marked(node,piece,terms),slot=>{
+   const mark=make('span',null,'blankChip');mark.title=slot.name;
+   putMarks(mark,s.slice(slot.at,slot.end),terms);node.append(mark);
+  });
+ }
+ function info(t){
+  const slots=fields(t),names=[...new Set(slots.map(s=>s.name))],id=key(t);
+  const old=drafts.get(id);
+  if(old&&old.source!==t.text)drafts.delete(id);
+  const draft=drafts.get(id)||{values:new Map(),source:t.text,undo:null};
+  const missing=()=>names.filter(n=>!draft.values.get(n)?.trim());
+  const summary=()=>!names.length?'':!missing().length?'已填好':names.length+' 处填空';
+  function complete(){
+   let result='';
+   parts(t.text,slots,piece=>result+=piece,s=>result+=draft.values.get(s.name));
+   return result;
+  }
+  return {slots,names,draft,missing,summary,complete,save:()=>drafts.set(id,draft)};
+ }
+ function card(t,box,copy){
+  box.dataset.item=t.id;
+  const entry=info(t);
+  if(!entry.slots.length)return;
+  box.classList.add('hasBlanks');
+  const caption=entry.missing().length?'填写并复制':'复制完整提示词';
+  copy.querySelector('span').textContent=caption;
+  copy.setAttribute('aria-label',caption+' · '+t.title);
+  copy.onclick=async()=>{
+   if(entry.missing().length)return switchTo('split',t);
+   await copied(t,copy,entry.complete(),caption);
+  };
+  const badge=btn(entry.summary(),()=>switchTo('split',t),'blankCount');
+  box.querySelector('.libMeta').prepend(badge);
+  box.querySelector('p').onclick=()=>switchTo('split',t);
+  box.querySelector('p').title='展开填写';
+  box.querySelector('.useMaterial').onclick=()=>{
+   if(entry.missing().length)return switchTo('split',t);
+   useLibraryItem(t,entry.complete());
+  };
+ }
+ function inspect(t,bar){
+  if(!fields(t).length||!Array.from(grid.querySelectorAll('.phrase')).some(node=>node.dataset.item===t.id))return;
+  bar.append(btn('填写并复制',()=>{closePanel();switchTo('split',t)},'outlined blue'));
+  bar.children[bar.children.length-2].classList.remove('blue');
+ }
+ async function copied(t,b,text,caption){
+  if(!await copyText(text))return;
+  hub.used(t);
+  const span=b.querySelector('span');
+  span.textContent='已复制';
+  clearTimeout(b.timer);b.timer=setTimeout(()=>span.textContent=caption,1500);
+ }
+  // Render only three covers, irrespective of how many results the library returns.
+ let flipped='',motion='',drawPending=false;
+ const artwork=[10,4,0,8,11,1,6,5,2,9,3,7];
+ const serial=n=>String(n).padStart(2,'0');
+ function draw(){
+  drawPending=true;
+  if(location.hash!=='#/library/community'){location.hash='/library/community';renderPage()}
+  switchTo('deck');
+  if(drawPending){drawPending=false;toast('当前筛选没有结果，请先清除筛选。')}
+  grid.scrollIntoView({block:'nearest'});
+ }
+ function deck(rows){
+  const count=rows.length;
+  let at=rows.findIndex(r=>r.t.id===focusIds.get(scope()));
+  if(at<0){at=0;flipped=''}
+  if(drawPending){
+   drawPending=false;motion='shuffle';
+   at=count>1?(at+1+Math.floor(Math.random()*(count-1)))%count:0;
+  }
+  const row=rows[at],t=row.t;select(t);
+  libPage=Math.floor(at/libPageSize);
+  if(flipped===key(t)){fanFace();return row}
+  flipped='';
+  const box=make('div',null,'fanWrap'),hand=make('div',null,'fanHand'),bar=make('div',null,'fanBar');
+  const counter=make('div',null,'fanCounter');
+  const move=i=>{
+   const current=rows[(i+count)%count].t;
+   select(current);motion=i>at?'forward':'reverse';renderLibrary();
+  };
+  const flip=()=>{flipped=key(t);motion='open';renderLibrary();grid.querySelector('.fanReturn')?.focus({preventScroll:true});grid.scrollIntoView({block:'nearest'})};
+  function poster(offset){
+   const i=(at+offset+count)%count,card=rows[i].t;
+   const idx=count>2&&i===count-1?7:artwork[i%artwork.length];
+   const b=btn('',offset?()=>move(at+offset):flip,'fanCard '+(offset===0?'fanCurrent':offset<0?'fanPrev':'fanNext'));
+   b.style.setProperty('--painting','var(--art-'+Math.floor(idx/3)+')');
+   b.style.setProperty('--place',(idx%3)*50+'%');
+   b.classList.toggle('fanNight',idx>=6&&idx<9);
+   b.dataset.item=card.id;b.title=card.title;
+   b.setAttribute('aria-label',(offset?'切换到':'翻开')+' · '+card.title);
+   const words=make('div',null,'fanWords');
+   words.append(make('small','SUSU5　/　VOL. '+serial(i+1)),make('em',libCategory(card)),make('strong',card.title));
+   const note=info(card).summary()||libTags(card).slice(0,2).join(' · ');
+   if(note)words.append(make('span',note));
+   b.classList.toggle('fanLong',Array.from(card.title).length>9);
+   if(hub.saved(card)){const flag=make('i','★','fanFlag');flag.title='已收藏';b.append(flag)}
+   b.append(words);sceneDesk.libraryCover(b,card,idx);hand.append(b);
+  }
+  if(count>2)poster(-1);
+  poster(0);
+  if(count>1)poster(1);
+  hand.classList.toggle('pair',count===2);
+  const save=hub.isPublic(t)?hub.saveButton(t):hub.star(t);
+  if(!hub.isPublic(t))save.textContent=hub.saved(t)?'★ 已收藏':'☆ 收藏';
+  const shuffle=btn('抽一张',()=>{drawPending=true;renderLibrary()},'outlined fanDraw');
+  shuffle.disabled=count<2;
+  const open=btn('翻开使用',flip,'outlined blue fanFlip');
+  bar.append(save,shuffle,open,btn('全部展开',()=>switchTo('cards',t),'accent fanSpread'));
+  const prev=btn('←',()=>move(at-1),'fanArrow'),next=btn('→',()=>move(at+1),'fanArrow');
+  prev.setAttribute('aria-label','上一张');next.setAttribute('aria-label','下一张');
+  prev.disabled=next.disabled=count<2;
+  const live=make('span',serial(at+1)+' / '+serial(count));live.setAttribute('aria-live','polite');
+  counter.append(prev,live,next);
+  let from;
+  hand.addEventListener('touchstart',e=>{from=e.touches.length===1?e.touches[0]:null},{passive:true});
+  hand.addEventListener('touchend',e=>{
+   if(!from||count===1)return;
+   const p=e.changedTouches[0],dx=p.clientX-from.clientX;
+   if(Math.abs(dx)>36&&Math.abs(dx)>Math.abs(p.clientY-from.clientY)){e.preventDefault();move(at+(dx>0?-1:1))}
+   from=null;
+  },{passive:false});
+  box.dataset.motion=motion;motion='';
+  box.append(hand,bar,counter);grid.replaceChildren(box);fanView(rows,at,box,hand,bar,counter,poster,flip);
+ }
+ document.addEventListener('keydown',e=>{
+  if($('libraryPage').hidden||!$('libraryPage').classList.contains('inDeck')||document.querySelector('dialog[open]')||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('input,textarea,select,[contenteditable]'))return;
+  if(!['ArrowLeft','ArrowRight','Escape'].includes(e.key))return;
+  const selector={ArrowLeft:'.fanArrow:first-child',ArrowRight:'.fanArrow:last-child',Escape:'.fanReturn'}[e.key];
+  if(selector&&grid.querySelector(selector)){e.preventDefault();grid.querySelector(selector).click()}
+ });
+
+ // Extra tools for the illustrated desk. Reuse the live library, including filters and drafts.
+ let fanExpanded=false;
+ const fanRoot=$('libraryPage');
+ function fanReset(){
+  fanExpanded=false;
+  fanRoot.classList.remove('fanOptions','fanFull');
+  fanRoot.querySelectorAll('.fanTool').forEach(n=>n.remove());
+ }
+ function fanTool(name,title,path,click){
+  const b=btn('',click,'fanTool '+name);
+  b.setAttribute('aria-label',title);b.title=title;
+  b.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="'+path+'"/></svg>';
+  if(name!=='fanFilter')b.append(make('span',title));
+  fanRoot.querySelector('.shelfLayout').before(b);
+  return b;
+ }
+ function fanToolbar(face){
+  const spreadOpen=fanExpanded&&!face;
+  fanRoot.classList.toggle('fanFull',spreadOpen);
+  let show=fanRoot.querySelector('.fanFilter');
+  if(!show){
+   show=fanTool('fanFilter','筛选与管理','M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M6 4h4v4H6zM14 10h4v4h-4zM8 16h4v4H8z',()=>{
+    const open=fanRoot.classList.toggle('fanOptions');
+    show.setAttribute('aria-expanded',String(open));
+   });
+   show.setAttribute('aria-expanded','false');
+   fanTool('fanSpread','全部展开','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',()=>{
+    fanExpanded=!!flipped||!fanExpanded;flipped='';renderLibrary();
+    fanRoot.querySelector('.fanSpread')?.focus({preventScroll:true});
+   });
+   fanTool('fanList','返回列表','M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13',()=>switchTo('split'));
+  }
+  show.classList.toggle('filtered',!!(libCat||libTab!=='all'||$('libTag').value||$('libType').value||$('libFilter').value));
+  const spread=fanRoot.querySelector('.fanSpread');
+  spread.querySelector('span').textContent=spread.title=spreadOpen?'收起卡牌':'全部展开';
+  spread.setAttribute('aria-label',spread.title);
+  spread.setAttribute('aria-pressed',String(spreadOpen));
+  $('myLibrary').dataset.total=String(phrases.length);
+ }
+ function fanFace(){
+  if(document.documentElement.dataset.skin==='deck')fanToolbar(true);
+ }
+ function fanView(rows,at,box,hand,bar,counter,poster,flip){
+  if(document.documentElement.dataset.skin!=='deck')return;
+  bar.querySelector('.fanSpread')?.remove();
+  const star=bar.querySelector('.myStar');
+  if(star)star.textContent=hub.saved(rows[at].t)?'已收藏':'收藏';
+  fanToolbar(false);
+  if(!fanExpanded)return;
+  const tiles=make('div',null,'fanTiles'),size=24,start=Math.floor(at/size)*size;
+  const returning=box.dataset.motion==='back';
+  box.replaceChildren(tiles);box.dataset.motion='';
+  for(let i=start;i<Math.min(start+size,rows.length);i++){
+   const t=rows[i].t;
+   poster(i-at);
+   const cover=hand.lastElementChild;
+   cover.classList.remove('fanCurrent','fanPrev','fanNext');cover.classList.add('fanTile');
+   cover.setAttribute('aria-label','翻开 · '+t.title);
+   cover.onclick=()=>{
+    if(i===at)return flip();
+    select(t);flipped=key(t);motion='open';renderLibrary();
+    grid.querySelector('.fanReturn')?.focus({preventScroll:true});
+    grid.scrollIntoView({block:'nearest'});
+   };
+   if(i===at&&returning)requestAnimationFrame(()=>{
+    if(cover.isConnected){cover.focus({preventScroll:true});cover.scrollIntoView({block:'nearest'})}
+   });
+   const unit=make('div'),save=hub.isPublic(t)?hub.saveButton(t):hub.star(t);
+   const label=save.title||save.textContent;
+   save.setAttribute('aria-label',label+' · '+t.title);
+   save.classList.add('fanMark');save.classList.toggle('marked',hub.saved(t));
+   save.textContent=hub.saved(t)?'★':'☆';
+   const caption=make('div',null,'fanCaption');
+   const title=btn(t.title,()=>cover.click());title.title=t.title;
+   caption.append(title,save);unit.append(cover,caption);tiles.append(unit);
+  }
+  if(rows.length>size){
+   const page=make('div',null,'fanCounter');
+   for(const step of [-1,1]){
+    const target=start+step*size;
+    const b=btn(step<0?'←':'→',()=>{select(rows[target].t);renderLibrary();fanRoot.scrollIntoView({block:'start'})},'fanArrow');
+    b.disabled=target<0||target>=rows.length;b.setAttribute('aria-label',step<0?'上一页':'下一页');
+    page.append(b);
+    if(step<0)page.append(make('span',serial(start/size+1)+' / '+serial(Math.ceil(rows.length/size))));
+   }
+   box.append(page);
+  }
+ }
+
+// Reuse the reader's per-entry draft, including repeated fields and literal replacements.
+function blindButton(name,svg,fn,style=''){
+ const b=btn('',fn,style);
+ b.innerHTML=icon(svg);b.append(make('span',name));return b;
+}
+function blindFields(t,body,entry){
+ const {slots,names,draft,missing}=entry,inputs=new Map();
+ const editor=make('section',null,'blindFields'),full=make('div',null,'blindText');
+ const error=make('div',null,'blindError');error.setAttribute('role','status');
+ function line(name,action){
+  const row=make('div',null,'blindLine');row.append(make('b',name),action);editor.append(row);
+ }
+ function preview(){
+  full.replaceChildren();
+  parts(libText(t),slots,text=>full.append(text),s=>{
+   const v=draft.values.get(s.name);
+   full.append(make('mark',v?.trim()?v:s.name));
+  });
+  error.textContent='';if(draft.values.size||draft.undo)entry.save();
+ }
+ if(names.length){
+  const reset=blindButton('', 'RotateCcw',()=>{
+   if(draft.undo){draft.values=draft.undo;draft.undo=null}
+   else{draft.undo=draft.values;draft.values=new Map()}
+   for(const [name,el] of inputs){el.value=draft.values.get(name)||'';el.removeAttribute('aria-invalid')}
+   stateReset();preview();inputs.get(names[0]).focus();
+  });
+  function stateReset(){reset.lastChild.textContent=draft.undo?'撤销重填':'重填'}
+  stateReset();line('填写内容',reset);
+  const fields=make('div',null,'blindInputs');
+  for(const n of names){
+   const label=make('label',n),el=make('textarea');
+   el.name=n;el.placeholder=/^(填写|输入|粘贴)/.test(n)?n:'填写'+n;el.rows=1;el.value=draft.values.get(n)||'';
+   el.setAttribute('aria-label',n);el.autocomplete='off';inputs.set(n,el);
+   el.oninput=()=>{
+    draft.undo=null;draft.values.set(n,el.value);el.removeAttribute('aria-invalid');stateReset();preview();
+   };
+   label.append(el);fields.append(label);
+  }
+  editor.append(fields);
+ }
+ const raw=blindButton('复制原模板','Copy',async()=>{
+  if(await copyText(libText(t),'已复制原模板')){
+   hub.used(t);raw.lastChild.textContent='已复制';
+   setTimeout(()=>raw.lastChild.textContent='复制原模板',1600);
+  }
+ });
+ raw.hidden=!slots.length;
+ line(libKind(t)==='prompt'?'完整提示词':'完整内容',raw);
+ editor.append(full,error);body.append(editor);preview();
+ return ()=>{
+  const left=missing();
+  if(!left.length)return true;
+  for(const n of left)inputs.get(n).setAttribute('aria-invalid','true');
+  error.textContent='还有 '+left.length+' 项未填';inputs.get(left[0]).focus();
+  return false;
+ };
+}
+let blindLast='';
+function blindDraw(){
+ if($('blindDialog')?.open)return;
+ const d=make('dialog'),box=make('div',null,'blindBox'),head=make('div',null,'blindHead');
+ d.id='blindDialog';d.setAttribute('aria-label','灵感盲卡');
+ const exit=btn('×',()=>d.close());exit.setAttribute('aria-label','关闭');
+ head.append(make('h2','灵感盲卡'),exit);d.append(head,box);
+ d.addEventListener('keydown',e=>e.stopPropagation());
+ d.onclose=()=>d.remove();
+ d.onclick=e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)d.close()}};
+ function next(){
+  const list=hub.catalogue();
+  if(!list.length){toast('社区暂时没有提示词');return}
+  const pool=list.length>1?list.filter(t=>t.id!==blindLast):list;
+  const t=pool[Math.floor(Math.random()*pool.length)],entry=info(t);
+  blindLast=t.id;
+  const i=list.indexOf(t),idx=artwork[i%artwork.length];
+  const frame=make('aside'),poster=make('div',null,'blindPoster');
+  poster.style.backgroundImage='var(--art-'+Math.floor(idx/3)+')';
+  poster.style.backgroundPosition=idx%3*50+'% center';
+  if(idx>=6&&idx<9)poster.classList.add('blindNight');
+  poster.append(make('small','SUSU5　 /　 '+serial(i+1)),make('b',t.title));
+  frame.append(poster);
+  const main=make('div',null,'blindMain'),pane=make('div',null,'blindScroll');
+  const title=make('div',null,'blindTitle'),name=make('div');
+  name.append(make('h3',t.title),make('small',[...new Set([libCategory(t),...libTags(t)])].join('　·　')));
+  title.append(name);
+  function collect(){
+   const b=hub.saveButton(t),run=b.onclick;
+   b.insertAdjacentHTML('afterbegin',icon('Bookmark'));
+   b.onclick=async()=>{b.disabled=true;try{await run()}finally{b.remove();collect()}};
+   title.append(b);
+  }
+  collect();pane.append(title);
+  const check=blindFields(t,pane,entry);
+  const bar=make('div',null,'blindFoot'),text=()=>entry.slots.length?entry.complete():libText(t);
+  const again=blindButton('再抽一张','RefreshCw',next,'blindAgain');again.disabled=list.length<2;
+  const use=blindButton('带入生成','ArrowRight',()=>{
+   if(!check())return;
+   d.close();deskStudio.use(t,text());
+  },'blindUse');
+  const copy=blindButton('复制完整提示词','Copy',async()=>{
+   if(!check())return;
+   if(await copyText(text())){
+    hub.used(t);copy.lastChild.textContent='已复制';
+    setTimeout(()=>copy.lastChild.textContent='复制完整提示词',1600);
+   }
+  },'blindCopy');
+  bar.append(again,use,copy);main.append(pane,bar);box.replaceChildren(frame,main);
+  if(d.open)again.focus({preventScroll:true});
+ }
+ next();if(!box.childElementCount)return;document.body.append(d);d.showModal();
+}
+
+ function render(rows,terms,all=rows){
+  const inDeck=mode()==='deck',split=mode()==='split'||inDeck,previous=active;
+  const oldY=previous?.scroll.scrollTop,oldList=previous?.list.scrollTop;
+  const before=document.activeElement,focused=previous?.inputs.findIndex(x=>x===before)??-1;
+  const cursor=focused>=0?[before.selectionStart,before.selectionEnd]:null;
+  active=null;watch?.disconnect();
+  controls.hidden=!!libSelect;
+  for(const b of controls.children)b.setAttribute('aria-pressed',String(b.dataset.view===mode()));
+  $('libraryPage').classList.toggle('isReading',split&&rows.length>0);
+  $('libraryPage').classList.toggle('inDeck',inDeck&&all.length>0);
+  if(inDeck&&all.length){
+   const selected=deck(all);
+   if(!selected)return;
+   rows=[selected];
+  }else {flipped='';fanReset()}
+  if(!split||!rows.length){
+   grid.replaceChildren(...rows.map(r=>phraseCard(r.t,terms,r.hit)));
+   return;
+  }
+  const id=focusIds.get(scope()),chosen=rows.find(r=>r.t.id===id)||rows[0];
+  let t=chosen.t;
+  const same=previous&&previous.t.id===t.id;
+  // A feed refresh must not swap a partially completed form under the user's hands.
+  const stale=same&&hub.isPublic(t)&&key(previous.t)!==key(t)&&previous.entry.draft.values.size;
+  if(stale)t=previous.t;
+  select(t);
+  const list=make('div',null,'readList card'),paper=make('article',null,'readPaper card');
+  const picker=btn('切换提示词',()=>{
+   const shown=grid.classList.toggle('listOpen');
+   picker.setAttribute('aria-expanded',String(shown));picker.textContent=shown?'收起列表':'切换提示词';
+   if(shown)reveal();
+  },'readPicker outlined');
+  picker.setAttribute('aria-expanded','false');picker.setAttribute('aria-controls','libraryList');
+  list.id='libraryList';list.setAttribute('aria-label','本页提示词');
+  grid.classList.remove('listOpen');
+  grid.replaceChildren(picker,list,paper);
+  let current,flag,headArt;
+  for(const r of rows){
+   const selected=r===chosen,item=selected?t:r.t;
+   const b=btn('',()=>{
+    const mobile=getComputedStyle(picker).display!=='none';
+    if(selected){picker.setAttribute('aria-expanded','false');picker.textContent='切换提示词';grid.classList.remove('listOpen')}
+    else{select(item);renderLibrary()}
+    if(mobile)grid.scrollIntoView({block:'nearest'});
+   },'readChoice');
+   const name=make('b'),status=make('small',info(item).summary());
+   putMarks(name,item.title,terms);
+   const sub=make('span',r.hit?.reason||[libCategory(item),...libTags(item).filter(x=>x!==libCategory(item)).map(x=>'#'+x)].join('  '));
+   b.title=item.title;b.append(name,status,sub);
+   if(desk()){
+    const i=all.indexOf(r),cover=make('i',null,'dkCover'),art=i===all.length-1&&i>=2?7:artwork[i%artwork.length];
+    cover.style.backgroundImage='var(--art-'+Math.floor(art/3)+')';cover.style.backgroundPosition=(art%3*50)+'% center';
+    b.prepend(cover);if(selected)headArt=cover.cloneNode();
+   }
+   if(selected){current=b;flag=status;b.setAttribute('aria-current','true')}
+   list.append(b);
+  }
+  function reveal(){
+   const delta=current.getBoundingClientRect().top-list.getBoundingClientRect().top;
+   if(delta<0||delta+current.offsetHeight>list.clientHeight)list.scrollTop+=delta-list.clientHeight/3;
+  }
+  if(oldList)list.scrollTop=oldList;
+  reveal();
+  const scroll=make('div',null,'readScroll'),original=phraseCard(t,terms,chosen.hit);
+  const head=original.querySelector('.phraseHead'),meta=original.querySelector('.libMeta');
+  meta.querySelector('.blankCount')?.remove();
+  const title=head.querySelector('.libTitle');title.title='查看原文';
+  if(!hub.isPublic(t)&&!t.builtin){
+   const edit=btn(libKind(t)==='prompt'?'编辑模板':'编辑',()=>editPhrase(t),'accent readEdit');
+   meta.append(edit);
+  }
+  if(/^aihot-[a-z0-9-]+$/.test(t.communityId||'')){
+   const link=make('a','AIHOT 原页 ↗');link.href='https://aihot.news/prompts/'+t.communityId.slice(6);
+   link.target='_blank';link.rel='noopener noreferrer';meta.append(link);
+  }
+  if(inDeck){
+   const back=btn('‹  翻回封面',()=>{flipped='';motion='back';renderLibrary();grid.querySelector('.fanCurrent')?.focus({preventScroll:true});grid.scrollIntoView({block:'nearest'})},'accent fanReturn');
+   scroll.append(back);
+   if(motion==='open')paper.classList.add('fanOpening');
+   motion='';
+  }
+  if(headArt)head.prepend(headArt);
+  scroll.append(head,meta);
+  if(stale){
+   const notice=make('div','正在填写旧版。','readUpdate');
+   notice.append(btn('查看新版',()=>{active=null;renderLibrary()},'accent'));scroll.append(notice);
+  }
+  if(chosen.hit)scroll.append(make('div','AI 匹配 · '+chosen.hit.reason,'semanticReason'));
+  vault.attachButtons(scroll,t.attachments);
+  const entry=info(t),{slots,names,draft,missing}=entry;
+  const body=make('div',null,'readBody'),foot=make('div',null,'readFoot');
+  paper.append(scroll,foot);scroll.append(body);
+  if(desk()&&libKind(t)==='prompt'&&!t.url){
+   const check=blindFields(t,body,entry),text=()=>entry.slots.length?entry.complete():libText(t);
+   const inputs=[...body.querySelectorAll('textarea')];
+   const copy=blindButton('复制完整提示词','Copy',async()=>{if(check())await copied(t,copy,text(),'复制完整提示词')},'readCopy outlined blue');
+   foot.append(btn('优化',()=>{if(check())deskStudio.optimize(text())},'accent'),
+    btn('用作资料',()=>{if(check())useLibraryItem(t,text())},'useMaterial'),
+    btn('带入生成',()=>{if(check())deskStudio.use(t,text())},'outlined'),copy);
+   active={t,entry,inputs,scroll,list,jump:()=>inputs.find(i=>!i.value.trim())?.focus()};
+   if(same){
+    scroll.scrollTop=oldY;
+    if(cursor&&inputs[focused]){inputs[focused].focus({preventScroll:true});inputs[focused].setSelectionRange(...cursor)}
+   }
+   return;
+  }
+  const inputs=[],groups=new Map(),progress=btn('',jump,'readProgress'),reset=btn('',resetValues,'readReset');
+  const use=btn('用作资料',()=>{if(check())useLibraryItem(t,slots.length?entry.complete():libText(t))},'useMaterial');
+  const caption=slots.length?'复制完整提示词':t.url?'复制链接':libKind(t)==='prompt'?'复制提示词':'复制全文';
+  const copy=btn('',async()=>{
+   if(check())await copied(t,copy,slots.length?entry.complete():t.url||t.text,caption);
+  },'readCopy outlined blue');
+  copy.innerHTML=icon('Copy');copy.append(make('span',caption));
+  if(slots.length){
+   progress.title='跳到第一处未填项';progress.setAttribute('aria-live','polite');
+   const raw=btn('复制原模板',async()=>{if(await copyText(t.text,'已复制原模板'))hub.used(t)},'readRaw');
+   foot.append(progress,reset,use,raw,copy);
+  }else{
+   const link=original.querySelector('.phraseFoot a');if(link)foot.append(link);
+   foot.append(use,copy);
+  }
+  function adjust(input){
+   const box=input.parentElement;
+   const value=input.value||input.placeholder;
+   const wide=value.includes('\n')||value.length>42;
+   box.style.width=wide?'100%':Math.max(7,3+Array.from(value).reduce((n,c)=>n+(/[\x00-\xff]/.test(c) ? 0.62 : 1.05),0))+'em';
+   input.style.height='1px';input.style.height=(input.scrollHeight+2)+'px';
+  }
+  function update(){
+   const left=missing();
+   progress.textContent='已填 '+(names.length-left.length)+' / '+names.length;
+   progress.classList.toggle('done',!left.length);
+   reset.hidden=!draft.values.size&&!draft.undo;reset.textContent=draft.undo?'撤销重填':'重填';
+   flag.textContent=entry.summary();
+   copy.querySelector('span').textContent=caption;
+  }
+  function resetValues(){
+   if(draft.undo){draft.values=draft.undo;draft.undo=null}
+   else{draft.undo=draft.values;draft.values=new Map()}
+   for(const el of inputs){
+    el.value=draft.values.get(el.name)||'';el.removeAttribute('aria-invalid');adjust(el);
+   }
+   entry.save();update();jump();
+  }
+  function jump(){
+   const input=groups.get(missing()[0]||names[0])?.[0];
+   if(!input)return;
+   input.focus({preventScroll:true});input.scrollIntoView({block:'nearest'});
+  }
+  function check(){
+   const left=missing();if(!left.length)return true;
+   for(const name of left)for(const el of groups.get(name))el.setAttribute('aria-invalid','true');
+   toast('还有 '+left.length+' 项未填写');jump();return false;
+  }
+  parts(libText(t),slots,s=>marked(body,s,terms),s=>{
+   const box=make('span',null,'readBlank'),el=make('textarea');
+   el.rows=1;el.name=el.placeholder=s.name;el.setAttribute('aria-label',s.name);
+   el.autocomplete='off';el.spellcheck=false;el.value=draft.values.get(s.name)||'';
+   const pencil=make('span');pencil.innerHTML=icon('Pencil');pencil.setAttribute('aria-hidden','true');
+   box.append(el,pencil);body.append(box);inputs.push(el);
+   if(!groups.has(s.name))groups.set(s.name,[]);
+   groups.get(s.name).push(el);
+   el.oninput=()=>{
+    draft.undo=null;
+    if(el.value)draft.values.set(s.name,el.value);else draft.values.delete(s.name);
+    for(const field of groups.get(s.name)){
+     if(field!==el)field.value=el.value;
+     field.removeAttribute('aria-invalid');adjust(field);
+    }
+    entry.save();update();
+   };
+  });
+  active={t,entry,inputs,scroll,list,jump};
+  for(const el of inputs)adjust(el);
+  if(inputs.length&&typeof ResizeObserver==='function'){
+   let width=body.clientWidth;
+   watch=new ResizeObserver(()=>{if(width!==body.clientWidth){width=body.clientWidth;inputs.forEach(adjust)}});
+   watch.observe(body);
+  }
+  update();
+  if(same){
+   scroll.scrollTop=oldY;
+   if(cursor&&inputs[focused]&&inputs[focused].name===before.name){
+    inputs[focused].focus({preventScroll:true});inputs[focused].setSelectionRange(...cursor);
+   }
+  }
+ }
+ function editor(text){
+  const tools=make('div',null,'blankTools'),form=make('div',null,'blankForm');
+  const name=make('input');name.placeholder='填空名称，如「目标人群」';name.maxLength=64;
+  name.setAttribute('aria-label','填空名称');
+  let start,end;
+  function hide(){form.hidden=true;text.focus();text.setSelectionRange(start,end)}
+  function insert(){
+   const label=name.value.trim();
+   if(!label||/[{}\r\n]/.test(label)){name.setCustomValidity('请输入不含大括号的填空名称');name.reportValidity();return}
+   text.setRangeText('{{'+label+'}}',start,end,'end');text.dispatchEvent(new Event('input',{bubbles:true}));
+   form.hidden=true;text.focus();
+  }
+  name.oninput=()=>name.setCustomValidity('');
+  name.onkeydown=e=>{
+   if(e.isComposing)return;
+   if(e.key==='Enter'){e.preventDefault();insert()}
+   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hide()}
+  };
+  const open=btn('插入填空',()=>{
+   start=text.selectionStart;end=text.selectionEnd;
+   const selection=text.value.slice(start,end).trim();
+   name.value=/^[^{}\r\n]{1,64}$/.test(selection)?selection:'';
+   name.setCustomValidity('');form.hidden=false;name.focus();name.select();
+  },'accent');
+  text.addEventListener('input',()=>form.hidden=true);
+  form.hidden=true;form.append(name,btn('插入',insert,'outlined blue'),btn('取消',hide));
+  tools.append(open,make('small','也可以输入 {{名称}}，同名填空会同步填写。'),form);
+  text.after(tools);return tools;
+ }
+ return {render,draw,blindDraw,changeSkin,select,snippet,card,editor,mode,inspect,clear};
+})();
+
+// Presentation preferences never enter the prompt database or content backups.
+const studioSkin=(()=>{
+ const html=document.documentElement, theme=$('studioTheme'), key='susu5:skin:1';
+ // In narrow windows the header occupies two rows. Keep anchor jumps below both.
+ const header=document.querySelector('header.topbar');
+ if(header&&window.ResizeObserver){
+  new ResizeObserver(()=>html.style.setProperty('--studio-header',header.offsetHeight+'px')).observe(header);
+ }
+ const choices=[['original','原版'],['focus','专注工作台'],['pop','灵感卡片'],['glass','iOS 玻璃'],['deck','卡牌书桌']];
+ const base=()=>html.dataset.susu==='light'?'light':'dark';
+ let native,changed=false,restoring=false,queue=Promise.resolve();
+ const toggle=btn('',open,'skinToggle');
+ toggle.id='skinOpen';toggle.title='切换皮肤';toggle.setAttribute('aria-label','切换皮肤');
+ toggle.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M16 3a17 17 0 0 1 6 4l-3 5-2-1v10H7V11l-2 1-3-5a17 17 0 0 1 6-4 4 4 0 0 0 8 0Z"/></svg><span>皮肤</span>';
+ theme.before(toggle);
+ const dlg=make('dialog');dlg.id='skinPanel';dlg.setAttribute('aria-labelledby','skinHeading');
+ dlg.innerHTML=`<div class="skinHeader"><h2 id="skinHeading">工作台皮肤</h2><button type="button" aria-label="关闭">×</button></div>
+ <div class="skinOptions"></div>
+ <div class="skinExtra" hidden><div class="skinRow"><b>玻璃背景</b><div><button data-wall="flow">流光</button><button data-wall="lake">山湖</button></div></div>
+ <label>模糊程度 <input type="range" min="0" max="30" aria-label="模糊程度"><output></output></label></div>
+ <div class="skinRow"><b>外观</b><div><button data-mode="light">浅色</button><button data-mode="dark">深色</button></div></div>
+ <div class="skinFoot"><small role="status"></small><button class="outlined blue">完成</button></div>`;
+ document.body.append(dlg);
+ dlg.addEventListener('keydown',event=>event.stopPropagation());
+ const find=s=>dlg.querySelector(s), blur=find('input'), notice=find('small');
+ const close=()=>dlg.close();
+ find('.skinFoot button').onclick=find('.skinHeader button').onclick=close;
+ dlg.onclick=e=>{if(e.target===dlg){const r=dlg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}};
+ for(const [id,name] of choices){
+  const b=btn('',()=>{html.dataset.skin=id;save()},'skinChoice');
+  b.dataset.style=id;
+  b.innerHTML='<i aria-hidden="true"><em></em><em></em><em></em></i>';
+  b.append(make('span',name));find('.skinOptions').append(b);
+ }
+ function sync(){
+  const current=html.dataset.skin;
+  toggle.title='切换皮肤 · '+choices.find(c=>c[0]===current)[1];
+  for(const b of dlg.querySelectorAll('[data-style],[data-wall],[data-mode]')){
+   b.setAttribute('aria-pressed',String(b.dataset.style===current||b.dataset.wall===html.dataset.wall||b.dataset.mode===base()));
+  }
+  find('.skinExtra').hidden=current!=='glass';
+  html.style.setProperty('--glass-blur',blur.value+'px');find('output').textContent=blur.value+' px';
+ }
+ function restore(v){
+  if(!/^(original|study|focus|pop|glass|deck)-(flow|lake)-(light|dark)-([0-9]|[12][0-9]|30)$/.test(v))return;
+  const [skin,wall,mode,amount]=v.split('-');html.dataset.skin=skin==='study'?'original':skin;html.dataset.wall=wall;blur.value=amount;
+  if(mode!==base()){restoring=true;theme.click();restoring=false}
+  sync();
+ }
+ function save(){
+  if(restoring)return;
+  changed=true;sync();
+  // A local preview link may select a skin once. Never let it undo a deliberate choice on reload.
+  if(preview){
+   const url=new URL(location.href);
+   url.searchParams.delete('skin');
+   try{history.replaceState(history.state,'',url.href)}catch{}
+  }
+  const value=[html.dataset.skin,html.dataset.wall,base(),blur.value].join('-');
+  try{localStorage.setItem(key,value);notice.textContent='已保存到此浏览器'}catch{notice.textContent='仅本次打开有效'}
+  if(native){
+   notice.textContent='正在保存…';
+   queue=queue.then(()=>native('look-'+value)).then(()=>{notice.textContent='已保存到本机'}).catch(()=>{notice.textContent='本机偏好保存失败，当前页面已生效'});
+  }
+ }
+ function open(){sync();dlg.showModal();find('[data-style][aria-pressed=true]').focus({preventScroll:true})}
+ html.dataset.skin='original';html.dataset.wall='flow';blur.value=18;
+ theme.addEventListener('click',save);
+ blur.oninput=sync;blur.onchange=save;
+ for(const b of dlg.querySelectorAll('[data-wall]'))b.onclick=()=>{html.dataset.wall=b.dataset.wall;save()};
+ for(const b of dlg.querySelectorAll('[data-mode]'))b.onclick=()=>{if(base()!==b.dataset.mode)theme.click()};
+ const preview=location.hostname==='127.0.0.1'&&location.port==='24832'&&new URLSearchParams(location.search).get('skin');
+ if(choices.some(([id])=>id===preview))html.dataset.skin=preview;
+ try{restore(localStorage.getItem(key))}catch{}
+ sync();
+ const corner=make('aside');corner.id='luckyDesk';
+ corner.innerHTML=`<div><h2>灵感盲卡</h2><a href="#/library/community">逛词库 ↗</a></div>
+ <button class="luckyStack" aria-label="从社区抽一张"><span>青野扎营</span><span>雪顶初航</span><span>菌野假期</span></button><button class="outlined">抽一张</button>`;
+ $('guidePad').after(corner);
+ for(const b of corner.querySelectorAll('button'))b.onclick=()=>fillLibrary.blindDraw();
+ return {open,async connect(api){
+  native=api;
+  if(changed){save();return}
+  try{const p=await api('look');if(!changed&&p.look)restore(p.look)}catch{}
+ }};
+})();
+
+// An authenticated native Codex session is the only source of generated artwork.
+// Opening or previewing a cover does not probe the CLI and never initiates a drawing.
+function foxDrawProvider(){
+ const connected=()=>{
+  const data=document.documentElement.dataset
+  return data.studioSession==='true'&&!data.localOnly&&data.studioClient==='codex'&&
+   location.protocol==='http:'&&location.hostname==='127.0.0.1'&&
+   typeof availableClient==='function'&&availableClient()==='session'
+ }
+ if(!connected())return null
+ return async(payload,signal)=>{
+  signal?.throwIfAborted()
+  if(!connected())throw Error('请重新连接 Codex。')
+  // Allowlist only the fields displayed next to the drawing action.
+  const {title,category,style,description}=payload
+  const headers={'X-Studio':'1','Content-Type':'application/json'}
+  if(historySetup&&buddy?.rev)headers['X-SUSU5-Revision']=buddy.rev
+  let response,result
+  try{
+   response=await fetch(new URL('fox-draw',location.href),{
+    method:'POST',headers,body:JSON.stringify({title,category,style,description}),signal,
+    credentials:'omit',redirect:'error',cache:'no-store'
+   })
+   if((response.headers.get('Content-Type')||'').startsWith('application/json'))result=await response.json()
+  }catch(e){
+   if(signal?.aborted||e.name==='AbortError')throw e
+   throw Error('无法连接本机绘图服务，请重新打开工作台。')
+  }
+  signal?.throwIfAborted()
+  if(!response.ok)throw Error(typeof result?.error==='string'?result.error:'绘制失败，请检查 Codex 连接后重试。')
+  if(response.headers.get('X-Studio-Mode')!=='agent'||!connected())throw Error('请重新连接 Codex。')
+  const image=result?.image
+  if(typeof image!=='string'||image.length>22369650||!image.startsWith('data:image/png;base64,iVBORw0KGgo'))
+   throw Error('未收到有效的封面图片，请重试。')
+  const check=new Image()
+  check.src=image
+  try{await check.decode()}catch{throw Error('无法读取生成的封面，请重新绘制。')}
+  signal?.throwIfAborted()
+  if(check.naturalHeight<=check.naturalWidth||check.naturalWidth<128||check.naturalHeight>4096)
+   throw Error('本次图片尺寸不适合作为竖版封面，请重试。')
+  return {image}
+ }
+}
+
+// Cover studio. The host owns the saved cover and any optional drawing endpoint.
+const foxCover=(()=>{
+const esc=s=>String(s??'').replace(/[<>&'"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&#39;','"':'&quot;'}[c]))
+const clip=(v,n)=>Array.from(String(v??'').trim()).slice(0,n).join('')
+const icon=name=>name?'<svg class="ico" aria-hidden="true"><use href="#i-'+name+'"/></svg>':''
+const button=(act,label,ic,cls='',attrs='')=>`<button type="button" data-fox="${act}" class="${cls}" ${attrs}>${icon(ic)}${label}</button>`
+const square=(act,ic,label)=>button(act,'',ic,'square','aria-label="'+label+'"')
+const paintStyles=[
+ ['微缩纸雕','手工彩纸微缩景观，立体层叠的纸张和温暖侧光，青绿与暖橙'],
+ ['东方水墨','东方水墨淡彩，宣纸肌理，青绿与赭石色，朦胧远景'],
+ ['童趣黏土','手作黏土与毛毡质感的小世界，柔软圆润，明亮的湖蓝、果绿与橙黄'],
+ ['复古版画','复古旅行画报，孔版印刷错色、胶片颗粒与几何色块，砖红与暖黄']
+]
+const foxNote='清晨晴空，柔软毛毡的森林中有一排高低错落的圆顶树木，一只小橙狐举着望远镜站在最高的一棵树顶。'
+const presetImages=[{photo:'fox',paintStyle:2,note:foxNote},{photo:'paper',paintStyle:0,note:''}]
+const validPic=s=>typeof s==='string'&&s.length<=23000000&&/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(s)
+// Editable, resolution-independent typographic covers. Nothing is drawn into the saved template body.
+const editions=[
+ {name:'松间鎏金',ink:'#f3da9a',paper:'#103d36'},
+ {name:'赤色周刊',ink:'#232124',paper:'#fff6e3'},
+ {name:'蓝调实验',ink:'#f7ffef',paper:'#1845cc'},
+ {name:'山水手札',ink:'#203f3a',paper:'#f9edd4'},
+ {name:'花样年华',ink:'#341a6b',paper:'#d5cbfc'},
+ {name:'落日唱片',ink:'#241d1b',paper:'#ff814e'}
+]
+const editionNo=i=>Number.isInteger(i)&&editions[i]?i:0
+const coverTitle=d=>d.coverTitle||d.title||'我的新模板'
+const repeatShape=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
+const wordBreaks=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh-CN',{granularity:'word'}):null
+function printLines(raw){
+ const a=Array.from(raw),weight=c=>c.codePointAt(0)<256?.71:1
+ const sum=x=>x.reduce((s,c)=>s+weight(c),0)
+ const total=sum(a),n=total<=4?1:total<=8?2:total<=15?3:4
+ const parts=[]
+ for(let i=n;i>1;i--){
+  let idx=1,target=sum(a)/i
+  while(idx<a.length-i+1&&sum(a.slice(0,idx))+weight(a[idx])*.5<=target)idx++
+  if(wordBreaks){
+   const targetCuts=Array.from(wordBreaks.segment(a.join('')),seg=>Array.from(a.join('').slice(0,seg.index)).length)
+    .filter(pos=>pos>0&&pos<=a.length-i+1&&Math.abs(sum(a.slice(0,pos))-target)<=1.01)
+   // Prefer complete words over splitting in the middle of a Chinese phrase.
+   const penalty=pos=>Math.abs(sum(a.slice(0,pos))-target)+(pos<target?.08:0)
+   if(targetCuts.length)idx=targetCuts.sort((x,y)=>penalty(x)-penalty(y))[0]
+  }
+  parts.push(a.splice(0,idx))
+ }
+ parts.push(a)
+ return {parts:parts.map(line=>line.join('').trim()),max:Math.max(...parts.map(sum))}
+}
+function printFace(d,num='09',idx=editionNo(d.typeStyle)){
+ const {ink,paper}=editions[idx],title=coverTitle(d),{parts,max}=printLines(title)
+ const cat=d.category,side=d.place+' · '+d.format
+ const label=(s,x,y,size=12,fill=ink,anchor='middle',font='var(--mono)',extra='')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" font-family="${font}" font-size="${size}" fill="${fill}" ${extra}>${esc(String(s))}</text>`
+ const tiny=(s,x,y,size=12,color=ink,anchor='middle')=>label(s,x,y,size,color,anchor,'sans-serif','font-weight="600" letter-spacing="1.2"')
+ const big=(x,y,width,h,serif=true,anchor='middle',color=ink,limit=74)=>{
+  const size=Math.min(width/(max+.12),h/(parts.length*1.12),limit)
+  return parts.map((s,i)=>label(s,x,y+size*(.34+1.1*(i-(parts.length-1)/2)),size,color,anchor,serif?'var(--song)':'Microsoft YaHei, sans-serif',`font-weight="900" stroke="${color}" stroke-width="${size*(serif?.006:.035)}" stroke-linejoin="round"`)).join('')
+ }
+ const spark=(x,y,k,col=ink)=>`<path transform="translate(${x} ${y}) scale(${k})" d="M0-12Q1-1 10 0Q1 1 0 12Q-1 1-10 0Q-1-1 0-12" fill="${col}"/>`
+ const rule=(y,x=22,c=ink,w=1)=>`<path stroke="${c}" stroke-width="${w}" d="M${x} ${y}H${300-x}"/>`
+ const bars=(x,y,w=75,h=22)=>`<g fill="${ink}" transform="translate(${x} ${y}) scale(${w/100} 1)">${repeatShape(25,i=>`<rect x="${i*4}" width="${[2,1,3,1,1,2,3][i%7]}" height="${h}"/>`)}</g>`
+ let art=''
+ if(idx===0){
+  art=`<rect x="10" y="10" width="280" height="430" rx="8" fill="none" stroke="${ink}" opacity=".72"/>
+  <path d="M39 18H261Q261 39 282 39V411Q261 411 261 432H39Q39 411 18 411V39Q39 39 39 18Z" stroke="${ink}" stroke-width="1.35" fill="none"/>
+  ${spark(28,28,.85)}${spark(272,28,.85)}${spark(28,422,.85)}${spark(272,422,.85)}
+  ${label('S U S U    /    N° '+num,150,52,11)}
+  ${big(150,146,218,149)}${tiny(cat,150,249,13)}
+  <path d="M53 244H103M197 244H247" stroke="${ink}"/>${spark(103,244,.5)}${spark(197,244,.5)}
+  <g stroke="${ink}" fill="none" stroke-width=".95">${repeatShape(55,i=>`<path transform="rotate(${i*3.3-90} 150 341)" d="M150 304V${i%3===0?271:282}"/>`)}
+  <path d="M119 341a31 31 0 0 1 62 0Z" fill="${ink}"/>
+  ${repeatShape(16,i=>`<path d="M19 ${311+i*4.65} Q76 ${334+i*2} 143 ${373+i*1.2} Q208 ${395+i*.3} 281 ${336+i*4.3}" fill="none"/>`)}
+  ${repeatShape(14,i=>`<path d="M281 ${298+i*6.9} Q211 ${300+i*6.5} 136 ${353+i*3.3} Q68 ${390+i*.5} 19 ${355+i*3.2}" fill="none"/>`)}</g>
+  ${spark(64,295,.7)}${spark(233,283,.58)}${spark(220,300,.27)}${tiny(side,150,419,11)}`
+ }else if(idx===1){
+  const red='#e94125'
+  art=`${label('SUSU.',20,44,31,ink,'start','Georgia,serif','font-weight="900"')}${tiny(cat,214,38,12,ink,'end')}${rule(56,20,ink,3)}
+  ${big(20,148,258,160,false,'start',ink,84)}
+  <path fill="${red}" d="M0 240H300V390H0Z"/><g fill="none" stroke="${paper}" stroke-width="3.6">
+  ${repeatShape(14,i=>`<ellipse cx="${75+i*12}" cy="315" rx="${37+i*1.3}" ry="68" transform="rotate(30 ${75+i*12} 315)"/>`)}</g>
+  ${label('VOL. '+num,21,421,18,ink,'start')}${bars(177,404,101,21)}
+  ${tiny(side,22,437,9,ink,'start')}`
+ }else if(idx===2){
+  const lime='#e6fa68'
+  art=`${label('SUSU / STUDIO',22,37,13,ink,'start')}${rule(50,20)}
+  <g transform="rotate(-6 150 140)">${big(150,141,240,150,false,'middle',ink,77)}</g>
+  <g transform="rotate(-8 130 331)" fill="${lime}">${repeatShape(12,i=>`<rect x="118" y="236" width="23" height="96" transform="rotate(${30*i} 130 331)"/>`)}
+  <circle cx="130" cy="331" r="39" fill="${paper}"/>
+  <ellipse cx="117" cy="322" rx="3.6" ry="9"/><ellipse cx="142" cy="322" rx="3.6" ry="9"/>
+  <path d="M109 339Q130 365 151 339" stroke="${lime}" fill="none" stroke-width="4" stroke-linecap="round"/></g>
+  <g transform="rotate(13 226 268)"><ellipse cx="226" cy="268" rx="59" ry="27" fill="${paper}" stroke="${ink}" stroke-width="2"/>${tiny(cat,226,273,14)}</g>
+  ${label('N°'+num,280,426,14,ink,'end')}${spark(262,346,1.5)}${spark(31,254,1.15)}`
+ }else if(idx===3){
+  const letters=Array.from(title),cols=Math.ceil(letters.length/6),per=Math.ceil(letters.length/cols),size=Math.min(44,157/per,135/cols)
+  art=`<circle cx="74" cy="189" r="37" fill="#e76e42"/><path d="M23 22H277V428H23Z" fill="none" stroke="#a58350" stroke-width="1"/>
+  ${label('S U S U',42,46,11,ink,'start')}
+  ${letters.map((v,i)=>label(v,231-Math.floor(i/per)*size*1.17,76+size*(.85+i%per*1.08),size,ink,'middle','var(--song)','font-weight="900"')).join('')}
+  ${repeatShape(5,i=>`<path d="M-2 ${281+i*32}q46 -30 71 -15t62 12t74 1t96 -39V451H-2Z" fill="${['#ece3c6','#c7d4bc','#8cb1a2','#508376','#245c54'][i]}"/>`)}
+  <g stroke="#fbf0d8" opacity=".76" fill="none" stroke-width=".9">${repeatShape(16,i=>`<path d="M-4 ${299+i*10} Q77 ${267+i*10} 160 ${338+i*7} T310 ${308+i*8}"/>`)}</g>
+  <g stroke="${ink}" stroke-width="1.6" fill="none"><path d="M42 117q8-1 15 4q5-8 14-9M72 102q5-1 10 2q5-6 9-6M94 118q6-2 12 3q2-6 8-8"/></g>
+  <rect x="39" y="61" width="21" height="36" rx="3" fill="#b5452e"/>${tiny('苏',50,76,13,paper)}${tiny('印',50,91,13,paper)}
+  ${tiny(cat,46,408,13,paper,'start')}${label('N° '+num,255,408,13,paper,'end')}`
+ }else if(idx===4){
+  const p='#f8ff91'
+  art=`<g fill="${ink}">${repeatShape(15,i=>`<rect x="${20*i}" y="${410+20*(i%2)}" width="20" height="20"/>`)}</g>
+  ${label('✶   S U S U     N° '+num,150,39,13)}
+  <g transform="translate(150 151) rotate(14)">${repeatShape(10,i=>`<ellipse rx="40" ry="61" cy="-51" fill="${p}" transform="rotate(${i*36})"/>`)}
+  <circle r="50" fill="${ink}"/><ellipse rx="24" ry="43" fill="none" stroke="${p}" stroke-width="2"/><ellipse rx="43" ry="19" fill="none" stroke="${p}" stroke-width="2"/><path d="M0-44V44M-44 0H44" stroke="${p}" stroke-width="2"/></g>
+  ${spark(36,221,1.4)}${spark(256,78,1.2)}${spark(276,99,.59)}
+  ${big(150,321,254,116,true,'middle',ink,60)}${tiny(cat+'  /  '+(d.format||'通用'),150,394,12)}`
+ }else{
+  art=`${tiny('SUSU  RECORDS',18,35,12,ink,'start')}${rule(47,18,ink,2)}
+  <g transform="translate(150 152) scale(.82) translate(-150 -138)"><circle cx="150" cy="138" r="117" fill="${ink}"/>
+  <g fill="none" stroke="#ffbe73" stroke-width=".8" opacity=".7">${repeatShape(14,i=>`<circle cx="150" cy="138" r="${43+i*5.1}"/>`)}</g>
+  <circle cx="150" cy="138" r="39" fill="#fff0d2"/><circle cx="150" cy="138" r="6" fill="${ink}"/></g>
+  <g transform="rotate(-7 150 270)"><rect x="-22" y="189" width="349" height="161" fill="#fff0d2" stroke="${ink}" stroke-width="2"/>
+  ${big(150,268,252,144,false)}</g>
+  ${tiny(cat,18,386,14,ink,'start')}${rule(400,18)}
+  ${bars(19,410,86,24)}${label('VOL. '+num,278,434,21,ink,'end')}`
+ }
+ return `<span class="typeCard t${idx}" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450" preserveAspectRatio="none"><rect width="300" height="450" fill="${paper}"/>${art}</svg></span>`
+}
+
+
+function details({title,category,place,format,seq,cover}){
+ return {title:clip(title,24),category:clip(category,7)||'我的模板',place:clip(place,12)||'通用',format:clip(format,10)||'自动格式',
+  num:/^\d{1,5}$/.test(seq)?String(seq).padStart(2,'0'):'09',coverTitle:clip(cover?.coverTitle,24)}
+}
+function face(options){
+ const d=details(options),c=options.cover||{},title=coverTitle(d)
+ let art
+ if(c.coverMode==='type')art=printFace(d,d.num,editionNo(c.typeStyle))
+ else{
+  const custom=validPic(c.photo)
+  const image=custom?`linear-gradient(#fff9eefd 1%,#fff9eedb 33%,transparent 58%),url('${c.photo}')`:c.photo==='paper'?'var(--atelier-paper)':'var(--atelier-fox)'
+  const len=Array.from(title).length,size=len>16?'foxLong foxLongest':len>7?'foxLong':''
+  art=`<span class="foxPicture" style="background-image:${image}"></span>
+   <span class="foxSerial">${esc(d.num)} <i></i> <b>${esc(d.category)}</b></span>
+   <span class="foxName ${size}">${esc(title)}</span><span class="foxCaption">${esc(d.place)} · ${esc(d.format)}</span>`
+ }
+ return `<span class="foxFace" role="img" aria-label="${esc(title)}">${art}</span>`
+}
+async function previewPhoto(image){
+ if(!validPic(image))throw Error('请选择 PNG、JPG 或 WebP 图片。')
+ const source=new Image()
+ source.src=image
+ try{await source.decode()}catch{throw Error('图片无法读取，请换一张图片。')}
+ const canvas=document.createElement('canvas')
+ canvas.width=540;canvas.height=810
+ const ratio=Math.max(540/source.width,810/source.height),width=source.width*ratio,height=source.height*ratio
+ const g=canvas.getContext('2d')
+ g.imageSmoothingQuality='high';g.drawImage(source,(540-width)/2,(810-height)/2,width,height)
+ return canvas.toDataURL('image/webp',.89)
+}
+function readPhoto(file){
+ if(!/^image\/(png|jpeg|webp)$/i.test(file.type))throw Error('请选择 PNG、JPG 或 WebP 图片。')
+ if(file.size>16*1024*1024)throw Error('请选择不超过 16 MB 的图片。')
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader()
+  reader.onload=()=>resolve(reader.result)
+  reader.onerror=()=>reject(Error('图片读取失败，请重试。'))
+  reader.readAsDataURL(file)
+ })
+}
+function open(options={}){
+ if(document.getElementById('foxCoverLab')?.open)return
+ const {draw,onApply}=options,canDraw=typeof draw==='function'
+ const d=details(options),c=options.cover||{}
+ const images=presetImages.map(v=>({...v}))
+ if(validPic(c.photo))images.unshift({photo:c.photo,paintStyle:Number.isInteger(c.paintStyle)&&paintStyles[c.paintStyle]?c.paintStyle:null,note:''})
+ let typed=c.coverMode==='type',type=editionNo(c.typeStyle),index=c.photo==='paper'?1:0
+ let style=images[index].paintStyle??2,run=null,saving=false
+ const lab=document.createElement('dialog'),$=s=>lab.querySelector(s)
+ lab.id='foxCoverLab';lab.setAttribute('aria-labelledby','labTitle')
+ lab.innerHTML=`<div class="labShell">
+ <div class="labDisplay">
+   <div class="labBrand"><span>Susu<span>.</span></span> <b>THE COVER STUDIO</b></div>
+   <div id="coverStage"></div><div id="editionCaption">
+    ${square('prev','ChevronLeft','上一张')}<div aria-live="polite"></div>${square('next','ChevronRight','下一张')}
+   </div>
+ </div>
+ <div class="labMain">
+  <div class="smallrow"><h2 id="labTitle" tabindex="-1" autofocus>设计卡牌封面</h2>${square('close','X','关闭')}</div>
+  <div class="labTabs" role="group" aria-label="封面类型">${button('ai','AI 绘图','WandSparkles')}${button('type','文字卡牌','Layers3')}</div>
+  <label class="labHeading">封面标题<input id="skinTitle" maxlength="24" value="${esc(d.coverTitle)}" placeholder="${esc(d.title||'跟随模板名称')}" autocomplete="off"></label>
+  <div id="labControls"></div>
+  <div id="paintStatus" role="status"></div>
+  <div id="labFooter"></div>
+ </div></div>`
+ const heading=$('#skinTitle'),area=$('#labControls'),status=$('#paintStatus'),foot=$('#labFooter')
+ function cover(){
+  const coverTitle=heading.value.trim()===d.title?'':heading.value.trim()
+  if(typed)return {coverMode:'type',typeStyle:type,coverTitle}
+  const {photo,paintStyle}=images[index]
+  return {coverMode:'ai',photo,coverTitle,...(paintStyle==null?{}:{paintStyle})}
+ }
+ function stage(animate=false){
+  d.coverTitle=heading.value.trim()
+  const wing=(step,i)=>`<span class="wing wing${i}" aria-hidden="true">${typed?printFace(d,d.num,(editions.length+type+step)%editions.length):''}</span>`
+  $('#coverStage').innerHTML=`<div class="labFan">${wing(-1,0)}${wing(1,1)}${face({...options,cover:cover()})}</div>`
+  if(animate&&!matchMedia('(prefers-reduced-motion:reduce)').matches)
+   $('.foxFace').animate([{transform:'translateY(3%) rotateY(-74deg)',opacity:.6},{transform:'translateY(-2%) rotateY(4deg)',opacity:1,offset:.76},{transform:'none'}],{duration:340,easing:'ease-out'})
+  const img=images[index],label=typed?editions[type].name:img.paintStyle==null?'本地图片':'AI 绘图 · '+paintStyles[img.paintStyle][0]
+  const pad=n=>String(n).padStart(2,'0')
+  $('#editionCaption div').innerHTML=`${label} <small>${pad((typed?type:index)+1)} / ${pad(typed?editions.length:images.length)}</small>`
+ }
+ function posters(){
+  if(typed)$('#typeShelf').innerHTML=editions.map(({name},i)=>button('poster:'+i,
+   `<span class="posterThumb">${printFace(d,d.num,i)}<i>${icon('Check')}</i></span><span>${name}</span>`,'','',`aria-pressed="${type===i}"`)).join('')
+ }
+ function actions(error=''){
+  const busy=run&&run.kind==='draw'
+  const instruction=canDraw?'仅将封面标题、分类、画风和描述发送给 Codex。':'当前未连接绘图模型。可复制指令到绘图工具，完成后导入图片，或直接选用现有封面。'
+  status.innerHTML=error?`<span class="err">${esc(clip(error,150))}</span>`:run?(busy?'正在绘制封面…':'正在读取图片…'):typed?'':instruction
+  const left=run?button('cancel','取消'+(busy?'绘制':'导入'),'X','btn'):typed?'<span>随标题自动排版</span>':
+   canDraw?button('draw','重新绘制','WandSparkles','btn'):button('copy','复制绘图指令','Copy','btn')
+  foot.innerHTML=left+button('apply',saving?'正在保存…':'使用这张封面','Check','btn primary',saving||run&&!typed?'disabled':'')
+  const upload=$('[data-fox=upload]')
+  if(upload)upload.disabled=!!run
+ }
+ function refresh(animate=false){
+  for(const tab of lab.querySelectorAll('.labTabs button'))tab.setAttribute('aria-pressed',String(tab.dataset.fox===(typed?'type':'ai')))
+  if(typed)area.innerHTML=`<div class="smallrow pickLine"><strong>选择版式</strong>${button('shuffle','抽一款','RefreshCw','link')}</div><div id="typeShelf"></div>`
+  else{
+   area.innerHTML=`<div class="smallrow pickLine"><strong>选择画风</strong>${button('upload','导入图片','FolderOpen','link')}<input type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+   <div class="paintLooks">${paintStyles.map(([name],i)=>button('brush:'+i,`<span class="brush b${i}"></span>${name}`,'','',`aria-pressed="${i===style}"`)).join('')}</div>
+   <label class="vision">画面描述 <span>选填</span><textarea maxlength="480" rows="3" id="paintNote" placeholder="不填时根据标题和分类构图。也可以写下你想看到的景物、色彩或氛围。">${esc(images[index].note)}</textarea></label>`
+   $('#paintNote').oninput=e=>{images[index].note=e.target.value}
+   $('input[type=file]').onchange=e=>{
+    const file=e.target.files[0]
+    e.target.value=''
+    if(file&&!run)loadImage(file)
+   }
+  }
+  stage(animate);posters();actions()
+ }
+ function turn(step){
+  if(typed)choose((type+editions.length+step)%editions.length)
+  else{
+   index=(index+images.length+step)%images.length
+   style=images[index].paintStyle??style;refresh(true)
+  }
+ }
+ function choose(i){
+  type=i
+  lab.querySelectorAll('#typeShelf button').forEach((el,j)=>el.setAttribute('aria-pressed',String(j===i)))
+  stage(true)
+ }
+ function request(){
+  const title=heading.value.trim()||d.title,description=images[index].note.trim()
+  if(!title&&!description){actions('先填一个封面标题，或写一句画面描述。');heading.focus();return}
+  return {title,category:clip(options.category,24)||d.category,style:paintStyles[style].join('，'),description}
+ }
+ async function copy(){
+  const data=request()
+  if(!data)return
+  const prompt=`为「${data.title||data.category}」绘制一张 2:3 竖版卡牌封面。分类为「${data.category}」。画风为${data.style}。${data.description}
+上方 40% 保持明亮、干净，主体安排在下方。只输出画面，不加标题、文字、水印或边框。`
+  try{
+   await navigator.clipboard.writeText(prompt)
+   if(!typed&&!run)status.textContent='绘图指令已复制。绘制完成后，点击「导入图片」。'
+  }catch{
+   if(typed||run||!lab.open)return
+   status.innerHTML=`请手动复制绘图指令。<textarea aria-label="绘图指令" readonly>${esc(prompt)}</textarea>`
+   $('textarea[readonly]').select()
+  }
+ }
+ function cancel(){
+  if(!run)return
+  const old=run;run=null;clearTimeout(old.timer);old.controller.abort()
+  actions()
+ }
+ async function loadImage(file){
+  const data=file?null:request()
+  if(!data&&!file)return
+  const current={kind:file?'import':'draw',controller:new AbortController()},paintStyle=file?null:style
+  run=current
+  current.timer=setTimeout(()=>{if(run===current){cancel();actions(file?'图片读取超时，请更换图片。':'绘制超时，请重试。')}},file?30000:280000)
+  actions()
+  try{
+   const result=file?await readPhoto(file):await draw(data,current.controller.signal)
+   if(run!==current)return
+   if(result?.error)throw Error(result.error)
+   const photo=await previewPhoto(result?.image||result)
+   if(run!==current||!lab.open)return
+   images.unshift({photo,paintStyle,note:data?.description||''})
+   index=0;style=paintStyle??style;run=null
+   if(typed){
+    actions()
+    status.textContent='新封面已就绪，可切换到「AI 绘图」查看。'
+   }else refresh(true)
+  }catch(error){
+   if(run===current){
+    run=null
+    actions(error.message||'无法获取图片，请重试。')
+   }
+  }finally{clearTimeout(current.timer)}
+ }
+ async function apply(){
+  if(saving||run&&!typed)return
+  cancel()
+  saving=true;actions()
+  $('.labShell').inert=true
+  try{
+   if(!onApply||await onApply(cover())===false)throw Error('封面未保存，请重试。')
+   lab.close()
+  }catch(error){
+   saving=false;$('.labShell').inert=false
+   actions(error.message||'封面未保存，请重试。')
+  }
+ }
+ heading.oninput=()=>{stage();posters()}
+ lab.onclick=e=>{
+  e.stopPropagation()
+  if(saving)return
+  if(e.target===lab){
+   const r=lab.getBoundingClientRect()
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)lab.close()
+   return
+  }
+  const [act,n]=(e.target.closest('button[data-fox]')?.dataset.fox||'').split(':')
+  if(act==='close')lab.close()
+  else if(act==='type'||act==='ai'){typed=act==='type';refresh(true)}
+  else if(act==='prev'||act==='next')turn(act==='prev'?-1:1)
+  else if(act==='shuffle')turn(1+Math.floor(Math.random()*(editions.length-1)))
+  else if(act==='poster')choose(+n)
+  else if(act==='brush'){
+   style=+n
+   lab.querySelectorAll('.paintLooks button').forEach((el,i)=>el.setAttribute('aria-pressed',String(i===style)))
+   actions()
+  }else if(act==='apply')apply()
+  else if(act==='cancel')cancel()
+  else if(act==='upload'&&!run)$('input[type=file]').click()
+  else if(act==='draw'&&canDraw&&!run)loadImage()
+  else if(act==='copy')copy()
+ }
+ lab.onkeydown=e=>{
+  e.stopPropagation()
+  if(saving||e.target.matches('input,textarea')||e.altKey||e.metaKey||e.ctrlKey||e.isComposing)return
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();turn(e.key==='ArrowRight'?1:-1)}
+ }
+ lab.oncancel=e=>{if(saving)e.preventDefault()}
+ lab.onclose=()=>{cancel();lab.remove()}
+ document.body.append(lab)
+ refresh();lab.showModal()
+ return lab
+}
+return {open,face}
+})()
+
+// The inspiration skin shares the normal library, template editor and draft.
+const foxStudio=(()=>{
+ const sample={title:'销售业绩分析',category:'办公分析',place:'ChatGPT',format:'表格',seq:'09'};
+ const coverInfo=c=>({title:c.title,category:c.category,place:c.cover?.place||'通用',format:c.cover?.format||'自动格式',seq:c.seq,cover:c.cover});
+ function edit(info,onApply){
+  foxCover.open({...info,onApply:c=>onApply({...c,place:info.place,format:info.format}),draw:foxDrawProvider()});
+ }
+ function design(){
+  edit(sample,cover=>{
+   sceneDesk.newCard(sample.category,{title:cover.coverTitle||sample.title,cover});
+  });
+ }
+ function template(c){
+  return foxCover.face(coverInfo(c));
+ }
+ function createButton(text,go,style){
+  const b=btn(text,go,'foxOnly '+style);
+  b.type='button';return b
+ }
+ const lab=createButton('',design,'labDisplay');
+ lab.dataset.deskSide='';lab.dataset.forSkin='pop';
+ lab.setAttribute('aria-label','设计卡牌封面');
+ lab.innerHTML=`<span class="labBrand"><span>Susu<span>.</span></span> <b>THE COVER STUDIO</b></span>
+ <span class="originalStage"><span class="labFan">
+ <span class="wing wing0 mini-cover" style="--x:0.17%;--y:0.47%;--c:#184939"></span>
+ <span class="wing wing1 mini-cover" style="--x:66.61%;--y:99.53%;--c:#652d39"></span>
+ <span class="cover displayFront" style="--x:33.39%;--y:99.53%;--c:#17392d">
+ <span class="pic"></span><span class="serial">09 <i></i> <b>办公分析</b></span>
+ <span class="name">销售业绩分析</span><span class="caption">ChatGPT · 表格</span>
+ </span></span></span><span class="foxLink">设计卡牌封面</span>`;
+ $('guidePad').after(lab);
+ document.querySelector('#catalog .catalogTools').append(
+  createButton('模板工坊',()=>sceneDesk.workshop(),'outlined'),
+  createButton('设计卡牌封面',design,'outlined blue'));
+ return {edit:(c,apply)=>edit(coverInfo(c),apply),template};
+})();
+
+const deskStudio=(()=>{
+function sketch(){
+ let seed=3089;const rand=()=>((seed=seed*16807%2147483647)/2147483647);
+ const waves=[[138,107,87,82,95,64,40,64,80,66,53,68,111,132],[124,106,108,97,73,60,77,84,93,66,75,99,114,120],[138,116,103,112,99,81,93,99,89,78,65,53,98,121],[143,141,119,111,121,111,104,119,117,104,91,101,125,130]];
+ const inks=['#cddfd3','#c1dbd0','#88b3a4','#508e7a'];let out='';
+ waves.forEach((line,j)=>{
+ const height=x=>{let n=x/50,i=Math.floor(n);return line[i]+(line[i+1]-line[i])*(1-Math.cos((n-i)*Math.PI))/2+Math.sin(x*.13+j)*2.2+Math.sin(x*.37)*1.2+rand()*2};
+ let path='M0 145',trees='';for(let x=0;x<650;x++){const y=height(x);path+='L'+x+' '+y.toFixed(1);
+ if(j>=2&&(x<248||x>440)&&rand()<.24){let h=rand()*(j===2?7:15)+1;trees+=`<path d="M${x-1.5} ${y+1}l1.5 -${h} 1.5 ${h}Z" fill="${inks[j]}" opacity=".65"/>`}}
+ out+=`<linearGradient id="shade${j}" x2="0" y2="1"><stop stop-color="${inks[j]}"/><stop offset="1" stop-color="#fafaf5" stop-opacity=".35"/></linearGradient>${trees}<path d="${path}L650 145Z" fill="url(#shade${j})"/>`
+ });
+ for(let i=0;i<47;i++){let x=310+rand()*158,y=106+rand()*18;out+=`<path d="M${x} ${y}h${rand()*39}" stroke="#91b6a6" opacity=".3" stroke-width=".8"/>`}
+ return `<svg class="hills" viewBox="0 0 650 146" aria-hidden="true"><circle cx="400" cy="63" r="28" fill="#edba76"/>${out}<g transform="translate(347 89)" fill="#426e63"><path d="M-5 25h39l-6 4H2z"/><path d="M12 0 10 23H-1zM15 5l13 18H15z" fill="#97704b"/></g><path fill="none" stroke="#558376" stroke-width="1.4" d="M258 32q5 1 7 5 4-6 10-6M289 24q3 0 5 3 2-4 6-5M236 44l4 3 6-5"/></svg>`
+}
+ const isDeck=()=>document.documentElement.dataset.skin==='deck';
+ const node=(tag,css='',text='')=>make(tag,text,css);
+ const $q=(sel,where=document)=>where.querySelector(sel);
+ const action=(text,fn,css='')=>btn(text,fn,'dkAction '+css);
+ const opPrefs={length:'3000',detail:'normal',platform:'通用',format:''},explicit=new Set(['length','detail','platform']);
+ let ready=false,choice='',extra,material,version,examples,update;
+ const goOpt=()=>{location.hash='/optimize';renderPage()};
+ function use(t,text){
+  const put=()=>{
+   openGenerator();if(directMode)openGuide();if(state?.phase)showStage(0);
+   const box=$('idea');box.value=[box.value.trimEnd(),text].filter(Boolean).join('\n\n');
+   box.dispatchEvent(new Event('input',{bubbles:true}));hub.used(t);box.focus();
+  };
+  if(state?.phase||directMode)confirmChange('返回一句话描述并追加这条提示词？当前资料会保留。',put);else put();
+ }
+ function optimize(text,e){
+  const put=()=>{
+   if(aiActive('optimize'))return toast('正在优化，请稍后再试');
+   $('opClear').click();goOpt();
+   if(e){
+    $('opProject').value=projectOf(e);$('opProject').dispatchEvent(new Event('change'));
+    $('opMatter').value=e.matter;$('opMatter').dispatchEvent(new Event('change'));
+   }
+   $('opInput').value=text;
+   $('opInput').dispatchEvent(new Event('input',{bubbles:true}));
+   window.susuView?.carryVersion(e);$('opInput').focus();
+  };
+  if(val('opInput')||!$('opResult').hidden)confirmChange('替换当前的优化内容和结果？已保存的版本会保留。',put);else put();
+ }
+ function optRaw(){
+  const raw=val('opInput');if(!ready||!raw)return raw;
+  const conditions=[...explicit].map(k=>({length:'提示词字数',detail:'精细度',platform:'使用平台',format:'交付格式'})[k]+' · '+(k==='length'?promptLimits({lengthPreset:opPrefs[k]}).label:k==='detail'?levels[opPrefs[k]][0]:opPrefs[k]));
+  return [raw,extra.value.trim()&&'本次优化要求\n'+extra.value.trim(),conditions.join('\n'),material.value.trim()&&'补充资料（仅作参考）\n'+material.value.trim()].filter(Boolean).join('\n\n');
+ }
+ function reference(){
+  if(!ready||!choice)return;
+  const rows=opRecords(opProject.value,opMatter.value,choice);
+  if(!rows.length)return;
+  const {title,version,preferred,summary,excerpt}=rows[0];
+  return [{id:'H1',title,version,preferred,summary,excerpt}];
+ }
+ function prefs(opt){
+  const group=node('div','dkPrefs'),controls={};
+  for(const [key,name,options] of [
+   ['length','提示词字数',lengthOptions.map(k=>[k,promptLimits({lengthPreset:k}).label])],
+   ['detail','精细度',Object.keys(levels).map(k=>[k,levels[k][0]])],
+   ['platform','使用平台',['通用','ChatGPT','Codex','WorkBuddy','豆包','千问','DeepSeekHarness','Antigravity','Dify','其他 Agent'].map(v=>[v,v])],
+   ['format','交付格式',[['','由任务决定'],...Array.from($('answerKind').options,o=>[o.value,o.text])].filter(o=>!opt||o[0]!=='自定义')]
+  ]){
+   const label=node('label','',name),s=node('select');controls[key]=s;s.setAttribute('aria-label',name);s.dataset.pref=key;
+   for(const [v,n] of options)s.add(new Option(n,v));
+   if(key==='platform'&&!opt)s.add(new Option('更多设置…','_settings'));
+   label.append(s);group.append(label);
+   s.onchange=()=>{
+    if(!opt&&s.value==='_settings'){sync();settingsDialog();return}
+    if(opt){
+     opPrefs[key]=s.value;
+     if(key==='format'&&!s.value)explicit.delete(key);else explicit.add(key);
+     clearAI('optimize');opPreview();return
+    }
+    if(key==='format'){
+     $q('input[name=specific][value='+(s.value?'yes':'no')+']').checked=true;
+     if(s.value)$('answerKind').value=s.value;
+     const spec=$q('.dkSpec',group);spec.hidden=s.value!=='自定义'&&!val('answerSpec')||!s.value;
+     if(!spec.hidden)spec.focus()
+    }else savedSettings={...(state?.settings||savedSettings),[key]:s.value};
+    if(state){if(key!=='format')state.settings={...savedSettings};invalidateIntake(state);state.invalid=true}
+    markDirty();refreshSettings();
+   }
+  }
+  if(!opt){
+   const spec=node('textarea','dkSpec');spec.rows=2;spec.placeholder='写明交付格式，或粘贴格式示例';spec.setAttribute('aria-label','交付格式示例');
+   spec.oninput=()=>{$('answerSpec').value=spec.value;markDirty()};group.append(spec);
+  }
+  function sync(){
+   const set=opt?opPrefs:{...(state?.settings||savedSettings),format:fixedFormat()?$('answerKind').value:''};
+   for(const k in controls){
+    const s=controls[k];
+    if(!Array.from(s.options).some(o=>o.value===set[k]))s.add(new Option(set[k],set[k]));
+    s.value=set[k];
+   }
+   if(!opt){const spec=$q('.dkSpec',group);spec.value=$('answerSpec').value;spec.hidden=!set.format||set.format!=='自定义'&&!val('answerSpec')}
+  }
+  sync();return {group,sync};
+ }
+ function recent(){
+  const section=node('section','dkRecent'),h=node('div','dkRecentTitle');
+  h.append(node('h2','','最近编辑'),action('查看全部  ›',()=>$('history').click()));section.append(h);
+  const used=new Set();
+  for(const e of [...historyList].sort((a,b)=>b.created-a.created)){
+   const m=getMatter(e.matter);
+   if(!m||used.has(m.id)||!e.prompt?.text)continue;
+   used.add(m.id);
+   const row=node('div','dkEntry'),open=action('',()=>{$('history').click();renderPage();chooseMatter(m,e)},'dkName');
+   open.innerHTML=icon('FileText');open.append(node('strong','',m.name),node('small','','V'+e.version));open.title=m.name;
+   row.append(open,node('span','',projectName(m.project)),node('span','',labelOf(e)),action('复制',()=>copyText(e.prompt.text)),action('继续优化',()=>optimize(e.prompt.text,e)));
+   section.append(row);if(used.size===3)break;
+  }
+  if(!used.size)section.append(node('p','','保存第一个版本后，就能在这里继续编辑。'));
+  return section;
+ }
+ function init(){
+  const gen=$('generatorPage'),opt=$('optimizePage'),pad=$('guidePad'),opBox=$q('.opBox',opt);
+  const intake=$q('.intakeBar'),opScope=$q('.opScope'),compose=$q('.composeFoot');
+  const direct=$('direct'),start=$('start'),formRow=node('div','dkFormRow');
+  const formActions=$q('.directActions',direct);
+  const entry=$('entryMode');
+  $('newProject').setAttribute('aria-label','新建项目');
+  intake.classList.add('dkModeBar');
+  entry.classList.add('dkModes');
+  for(const editor of [pad,direct,opBox,$('opResult')])editor.classList.add('dkEditor');
+  const genPrefs=prefs(false),optSettings=prefs(true);
+  const slots=[];
+  function move(what,parent,anchor=null){
+   const marker=document.createComment('desk');what.before(marker);parent.insertBefore(what,anchor);slots.push(()=>marker.replaceWith(what));
+  }
+  const head=node('div','dkHead'),title=node('h1'),path=node('div','dkPath');title.tabIndex=-1;
+  const art=node('div','dkArt');art.innerHTML=sketch();
+  head.append(title,path,art);
+  $('opInput').placeholder='粘贴或输入要优化的提示词。';
+  $('opInput').setAttribute('aria-label','要优化的提示词');
+  const third=action('优化已有提示词',goOpt,'dkThird');
+  third.setAttribute('aria-pressed','false');
+  entry.append(third);
+  const draftMenu=action('草稿',()=>studioFlow.menu(),'dkCite draftMenu');draftMenu.id='draftMenu';
+  const genRef=action('引用历史',()=>$('vGenChoose').click(),'dkCite');
+  const foot=node('div','dkFoot'),tryIt=action('试用示例',()=>{examples.hidden=!examples.hidden;if(!examples.hidden)examples.scrollIntoView({block:'nearest'})},'dkTry');
+  examples=node('div','dkExamples');examples.hidden=true;foot.append(tryIt);
+  // Optimization may be opened while an interview is paused. Keep its route controls
+  // independent from showStage(), but derive the labels and actions from the same buttons.
+  const opBar=node('div','dkModeBar'),opTabs=node('div','dkTabs dkModes');
+  opTabs.setAttribute('role','group');opTabs.setAttribute('aria-label',entry.getAttribute('aria-label'));
+  for(const source of entry.children){
+   const b=action(source.textContent.trim(),()=>{if(source!==third){openGenerator();source.click()}});
+   b.setAttribute('aria-pressed',String(source===third));opTabs.append(b)
+  }
+  opBar.append(opTabs);
+  const templatePick=$q('.templatePick',intake),quick=$('quickTemplate');
+  // Keep the existing template picker (including personal templates) in all three modes.
+  const catalogue=new Option('浏览全部模板','__catalogue__');
+  quick.add(catalogue,1);
+  quick.addEventListener('input',event=>event.stopPropagation());
+  quick.addEventListener('change',event=>event.stopPropagation());
+  quick.addEventListener('change',event=>{
+   if(quick.value!==catalogue.value)return;
+   event.stopImmediatePropagation();quick.value=templateKey;$('templates').click();
+  },true);
+  extra=node('textarea','dkChange');extra.placeholder='这次想改什么？例如，只补充验收标准，保留原格式';extra.rows=1;extra.setAttribute('aria-label','本次优化要求');
+  material=node('textarea','dkMaterial');material.placeholder='粘贴补充资料、对话或摘录';material.rows=3;material.hidden=true;material.setAttribute('aria-label','优化补充资料');
+  for(const el of [material,extra])el.oninput=()=>{clearAI('optimize');opPreview()};
+  const tools=node('div','dkTools'),chars=node('small');
+  const count=()=>chars.textContent=[...$('opInput').value].length+' 字';
+  $('opInput').addEventListener('input',count);
+  const opDraftMenu=action('草稿',()=>studioFlow.menu(),'dkCite draftMenu');opDraftMenu.id='opDraftMenu';
+  tools.append(opDraftMenu,action('添加资料',()=>{material.hidden=!material.hidden;if(!material.hidden)material.focus()}),
+   action('引用历史',()=>{$('vOptChoose').click()}),chars);
+  const helper=node('aside','dkBasis'),ref=node('div','dkReference');
+  version=node('select');version.setAttribute('aria-label','参考版本');
+  const refText=node('p'),refHead=node('h2','','优化依据');
+  ref.append(node('b','','参考当前事项历史'),version,refText);
+  const showVersion=()=>{
+   const m=getMatter(opMatter.value),valid=m&&m.project===opProject.value;
+   const rows=valid?familyOf(m).filter(e=>projectOf(e)===m.project&&e.prompt?.text?.trim()):[];
+   version.replaceChildren(new Option('自动匹配',''));
+   for(const e of rows)version.add(new Option('V'+e.version+(e.id===m.preferred?' · 常用':'')+'　'+labelOf(e),e.id));
+   if(!rows.some(e=>e.id===choice))choice='';
+   version.value=choice;version.hidden=!rows.length;
+   const record=rows.find(e=>e.id===choice);
+   $('opMatterLabel').hidden=opMatter.options.length<2;
+   refText.textContent=record?opClip(record.prompt.text,240):!opProject.value?'选择参考项目和事项，查看可引用的版本。':rows.length?'默认参考常用版或最新版，也可指定其他版本。':'可从当前项目选择历史摘录。';
+  };
+  version.onchange=()=>{choice=version.value;clearAI('optimize');showVersion();opPreview()};
+  for(const el of [$('opProject'),$('opMatter')])el.addEventListener('change',()=>{choice='';showVersion();opPreview()});
+  $('vOptChoose').addEventListener('click',()=>{if(choice){choice='';showVersion();opPreview()}});
+  const again=action('重置',()=>{$('opClear').click()},'dkReset'),tryOp=action('试用示例',()=>{const ex=$q('.vTry',opBox);ex.classList.toggle('dkVisible')});
+  $('opClear').addEventListener('click',()=>{
+   choice='';material.value=extra.value='';material.hidden=true;explicit.delete('format');
+   Object.assign(opPrefs,{length:'3000',detail:'normal',platform:'通用',format:''});
+   optSettings.sync();showVersion();count();opPreview()
+  });
+  const previous=node('aside','dkBefore'),beforeText=node('div','dkBeforeText');
+  previous.append(node('h2','','优化前'),beforeText,action('返回修改',()=>{$('opResult').hidden=true;update();$('opInput').focus()}));
+  const browse=$('library');const libHref=browse.getAttribute('href');
+  const nav=()=>{browse.setAttribute('href',isDeck()?'#/library/community':libHref);
+
+  };
+  nav();
+  const recentHost=node('div','dkLog');
+  let last='';
+  update=()=>{
+   if(!ready)return;
+   const isOpt=!opt.hidden,done=isOpt&&!$('opResult').hidden;
+   const place=isOpt?done?'result':'op':!gen.hidden&&!$('start').hidden?'gen':!gen.hidden&&!$('direct').hidden?'form':'';
+   if(last!==place){
+    while(slots.length)slots.pop()();
+    for(const n of [head,formRow,genRef,draftMenu,foot,genPrefs.group,examples,opBar,helper,extra,material,tools,optSettings.group,tryOp,again,previous,recentHost])n.remove();
+    gen.removeAttribute('data-desk');opt.removeAttribute('data-desk');
+    last=place;
+    if(place){
+     const root=isOpt?opt:gen;root.dataset.desk=place;
+     title.textContent=isOpt?'把提示词改得更准确':'想让 AI 帮你做什么？';
+     root.prepend(head);if(!isOpt&&$('privacyLine').parentNode===root)$('privacyLine').before(recentHost);else root.append(recentHost);
+     if(isOpt)move(templatePick,opBar);
+     if(!isOpt){
+      const editor=place==='gen'?pad:direct;
+      move($('projectBar'),path);
+      move(intake,editor,editor.firstChild);
+      // Keep status and retained fields below the switcher, even after restoring a draft.
+      for(const line of [$('handoffStatus'),$('revisionBar')])move(line,editor,intake.nextSibling);
+      if(place==='gen'){
+       move($('retained'),pad,$('drop'));
+       move($('again'),foot);move($('quickDraft'),foot);move($('generate'),foot);
+       compose.append(genRef,draftMenu);pad.append(genPrefs.group,foot);
+       root.insertBefore(examples,recentHost);move($q('.exampleTop',start),examples);move($('examples'),examples);
+      }else{
+       direct.before(formRow);move(direct,formRow);
+       for(const side of start.querySelectorAll(':scope > #luckyDesk,:scope > [data-desk-side]'))move(side,formRow);
+       move($('again'),formActions,$('directHint'));
+       $q('.refs h2',direct).append(genRef,draftMenu);
+      }
+     }else if(done){
+      move(opScope,path);$('opResult').prepend(opBar);
+      opt.insertBefore(previous,recentHost);beforeText.textContent=$('opInput').value;
+     }else{
+      move(opScope,path);opBox.prepend(opBar);
+      const actions=$q('.opActions',opBox);
+      actions.before(extra,material,tools,optSettings.group);
+      actions.prepend(tryOp,again);
+      helper.append(refHead,ref);move($q('.opInfo',actions),helper);
+      opt.insertBefore(helper,recentHost);
+     }
+    }
+   }
+   if(place){
+    // resetDirect() can move the editor while we remain on the same tab.
+    if(place==='gen'&&$('drop').parentNode===pad&&$('drop').nextElementSibling!==genPrefs.group)pad.insertBefore($('drop'),genPrefs.group);
+    // A skin with a card rail uses that same column for the optimization context.
+    // Wide writing skins keep the toolbar full width and the context inside the panel.
+    if(isOpt){
+     const side=done?previous:helper,editor=done?$('opResult'):opBox;
+     const separate=isDeck()||!!$q('[data-desk-side][data-for-skin="'+document.documentElement.dataset.skin+'"]',start);
+     if(separate&&side.parentNode!==opt)opt.insertBefore(side,recentHost);
+     else if(!separate&&side.parentNode!==editor)editor.append(side)
+    }
+    recentHost.replaceChildren(recent());genPrefs.sync();optSettings.sync();count();
+    if(isOpt)showVersion()
+   }
+  };
+  ready=true;
+  let pending=false;
+  const changed=()=>{if(pending)return;pending=true;queueMicrotask(()=>{pending=false;update()})};
+  const observer=new MutationObserver(changed);
+  for(const el of [opt,gen,$('start'),$('direct'),$('opResult')])observer.observe(el,{attributes:true,attributeFilter:['hidden']});
+  observer.observe($('opMatter'),{childList:true});
+  observer.observe($('quickSettings').querySelector('span'),{childList:true});
+  new MutationObserver(()=>{
+   nav();update();fillLibrary.changeSkin();
+   if(!opt.hidden&&$('opResult').hidden)opPreview()
+  }).observe(document.documentElement,{attributes:true,attributeFilter:['data-skin']});
+  window.addEventListener('hashchange',changed);
+  update();
+ }
+ document.addEventListener('DOMContentLoaded',init,{once:true});
+ return {use,optimize,optRaw,reference,
+  draftOpt:()=>({extra:extra?.value||'',material:material?.value||'',prefs:{...opPrefs}}),
+  applyDraftOpt:d=>{extra.value=d.extra;material.value=d.material;material.hidden=!d.material;Object.assign(opPrefs,d.prefs);if(opPrefs.format)explicit.add('format');else explicit.delete('format');opInput.dispatchEvent(new Event('input',{bubbles:true}));update?.()},
+  refresh:()=>update?.()};
+})();
+
+// Keep the original controls and handlers. Restore every slot when leaving this desk.
+(()=>{
+ function ready(){
+  const el=id=>document.getElementById(id),html=document.documentElement,page=el('historyPage');
+  const tree=el('hmTree'),versions=el('hmVersions'),label=el('hmTitle'),path=el('hmPath');
+  const filters=document.createElement('div'),topic=document.createElement('div');
+  const project=document.createElement('small'),title=document.createElement('h2');
+  filters.className='deskFilters';topic.className='deskTopic';topic.append(project,title);
+  const undo=[];
+  function move(node,target,anchor=null){
+   const slot=document.createComment('');
+   node.before(slot);target.insertBefore(node,anchor);undo.push(()=>slot.replaceWith(node));
+  }
+  function sync(){
+   if(!undo.length||el('historyReader').hidden)return;
+   const m=selectedEntry&&getMatter(selectedEntry.matter);
+   if(!m)return;
+   title.textContent=title.title=m.name;
+   project.textContent=projectName(m.project)+'　/　'+familyOf(m).length+' 个版本';
+   project.title=projectName(m.project);
+   const list=el('historyList'),item=list.querySelector('[aria-pressed=true]');
+   if(item&&list.scrollWidth>list.clientWidth){
+    const x=item.getBoundingClientRect(),w=list.getBoundingClientRect();
+    if(x.left<w.left||x.right>w.right)list.scrollLeft+=x.left-w.left-(w.width-x.width)/2;
+   }
+  }
+  function update(){
+   const active=html.dataset.skin==='deck'&&!page.hidden;
+   if(active===!!undo.length)return;
+   if(!active){
+    for(const restore of undo.reverse())restore();
+    undo.length=0;filters.remove();topic.remove();return;
+   }
+   const head=tree.querySelector('.hmHead');
+   head.before(filters);path.before(topic);
+   move(page.querySelector('.hmSearch'),filters);
+   move(el('clientFilter'),filters);move(el('historyFilter'),filters);
+   move(page.querySelector('.hmCounts'),tree);
+   move(el('hmProject'),el('manageBar'));move(el('hmNew'),el('manageBar'));
+   move(versions,label.parentNode,label);
+   move(el('hmCompare'),path.parentNode,el('hmMoreBox'));
+   move(el('hmPin'),versions);
+   move(el('collectRecord'),page.querySelector('.hmFoot'),el('copyRecord'));
+   sync();
+  }
+  const observer=new MutationObserver(update);
+  observer.observe(html,{attributes:true,attributeFilter:['data-skin']});
+  observer.observe(page,{attributes:true,attributeFilter:['hidden']});
+  new MutationObserver(sync).observe(label,{childList:true});
+  update();
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
+})();
+
+// Scene books are ordinary prompt entries with a versioned, non-executable cover hint.
+// Use the same disk transaction, snapshot and backup path as the rest of the library.
+const sceneDesk=(()=>{
+ const main=make('div'),pop=make('dialog'),host=document.getElementById('catalog')
+ main.id='s5Cards';main.hidden=true
+ host.before(main)
+ pop.id='sceneDialog';pop.className='scene-dialog';pop.setAttribute('aria-labelledby','dlgName')
+ document.body.append(pop)
+ const reduced=matchMedia('(prefers-reduced-motion:reduce)')
+ const motion=()=>!reduced.matches
+ const classicBack=make('button','← 返回场景卡盒','outlined')
+ classicBack.type='button';classicBack.hidden=true;classicBack.onclick=()=>{classicMode=false;reconcile()}
+ host.prepend(classicBack)
+ let listing=false,classicMode=false
+ const D={cards,liked,face:c=>face(c),back:c=>back(c),motion,detail,favorite}
+ const stock={templates:[
+ {
+  "id": "t1",
+  "title": "品牌故事",
+  "category": "内容创作",
+  "summary": "从一件真实小事讲清品牌为什么值得选择。",
+  "art": 0,
+  "body": "请为{{品牌名称}}写一篇面向{{目标读者}}的品牌故事。只使用以下可核实的素材：{{品牌资料}}。\n\n从一个具体场景切入，写清当时有人遇到了什么问题，团队做过怎样的选择，为此放弃了什么，最后给使用者带来怎样的变化。挑一个物件或动作贯穿首尾，通过细节让读者理解品牌的坚持。不要编造人物、对话、年份、销量或客户评价。\n\n交付一个标题和一篇约 400 字的正文。若缺少支撑核心情节的事实，先列出最需要补充的三个问题。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t2",
+  "title": "销售月报",
+  "category": "办公分析",
+  "summary": "核对业绩口径，找出差额最大的团队和下一步动作。",
+  "art": 1,
+  "body": "请根据{{统计月份}}的{{销售明细}}，为{{汇报对象}}撰写销售月报。\n\n先检查金额单位、统计周期、重复记录和缺失值。按团队列出目标额、实际额、完成率、实际减目标的差额，按差额从低到高排列。合计完成率用实际总额除以目标总额，目标为零或缺失时标注无法计算，并说明合计口径。\n\n在表格前用三句话总结整体表现与主要差距。表后列出最值得跟进的三件事，每件写明数据依据、待核实原因和下一步动作，不把推测写成事实。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t3",
+  "title": "课后反馈",
+  "category": "学习成长",
+  "summary": "把课堂观察写成家长读得懂、在家做得到的反馈。",
+  "art": 2,
+  "body": "你是任课老师。请依据{{课堂记录}}和{{本节目标}}，给{{学生称呼}}的家长写一段可以直接发送的课后反馈。\n\n先用课堂上的一个具体动作或者回答说明孩子做到了什么，区分独立完成与得到提示后完成。再指出一个仍需练习的地方，说明它对学习的影响。最后设计一个五分钟以内的家庭练习，写清家长怎么开头、孩子怎么回应、怎样判断有进步。\n\n保持温暖、平实，控制在 200 字内。不做同伴比较，不虚构成绩、对话或学习效果。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t4",
+  "title": "脚本分镜",
+  "category": "内容创作",
+  "summary": "把创意拆成拍摄团队可以逐镜执行的画面清单。",
+  "art": 5,
+  "body": "请将{{脚本或创意}}改写为适合{{发布平台}}的分镜表，总时长为{{视频时长}}，可用素材为{{已有素材}}。\n\n先用一句话说明观众看完应记住什么。接着按镜号列出起止时间、景别、主体动作、镜头运动、旁白或同期声、字幕和转场。开头尽快出现有信息量的动作，中段用可见的细节推进，结尾回扣开场。\n\n标出已有素材、需补拍和可替代镜头。逐项核对时间连续、旁白能在时长内读完、所有镜头时长之和符合要求，避免凭空增加拍摄资源。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t5",
+  "title": "项目复盘",
+  "category": "办公分析",
+  "summary": "区分可证实的偏差和待验证的原因，留下改进清单。",
+  "art": 7,
+  "body": "请以项目负责人的视角，对照{{原定目标}}和{{实际结果}}，结合{{项目过程记录}}撰写一份团队复盘。\n\n开篇概括最影响结果的一次决策。用表格对照预期、实际、偏差和证据，再还原两到三个关键节点，写清团队当时知道什么、做了什么以及后续影响。区分已证实的原因、可能解释和缺失信息，避免事后归咎个人。\n\n最后分别给出值得保留、应当停止、下次尝试的做法，为每条建议设置可观察的验收指标。资料中未给出的负责人和期限标为待确认。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t6",
+  "title": "客户跟进",
+  "category": "销售服务",
+  "summary": "承接上次沟通的真实细节，提出一个轻量的下一步。",
+  "art": 3,
+  "body": "请参考{{上次沟通记录}}，围绕客户最关心的{{核心诉求}}，拟一条适合通过{{沟通渠道}}发送的跟进消息。\n\n先从对方实际提过的一件事说起，再用一句话说明我们能提供的具体帮助。若尚有疑虑，承认未解决的部分，并提出一个对方容易回答的问题。结尾只安排一个下一步动作，给客户保留调整或暂缓的空间。\n\n直接输出两版成稿，分别适合熟悉客户和初次接触的客户，每版不超过 120 字。不得捏造优惠、名额、截止日期或已经达成的约定。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t7",
+  "title": "需求访谈",
+  "category": "销售服务",
+  "summary": "用真实经历和决策细节替代泛泛的意向调查。",
+  "art": 4,
+  "body": "请针对{{客户角色}}，围绕{{待验证的问题}}，设计一场时长约{{访谈时长}}的需求访谈。\n\n先列出最需要验证的两个假设及可能推翻它们的证据。再从客户最近一次遇到问题的经历切入，依次了解触发情境、当前处理方式、实际成本、决策参与者和更换方案的条件。每道主问题只问一件事，并提供一条根据回答深入追问的示例。\n\n用表格列出环节、用时、主问题、追问和观察重点。避免诱导客户认可产品。最后给出一份访谈后可直接填写的结论记录。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t8",
+  "title": "海报文案",
+  "category": "内容创作",
+  "summary": "为同一张海报提供三种侧重点不同的文字方案。",
+  "art": 6,
+  "body": "请为{{活动主题}}设计三套海报文案。目标人群为{{受众}}，活动信息与不可更改的要求为{{活动资料}}。\n\n三套方案分别从观众面临的问题、可以获得的体验、值得记住的场景切入。每套输出一个不超过 12 字的主标题、一句补充信息、一组按阅读顺序排列的时间地点与参与方式，以及一个行动按钮文案。让标题在远处可辨，副标题补足信息，不重复主标题。\n\n最后推荐最适合目标人群的一套并用一句话解释。核对日期、价格、名额和参与条件，未知信息统一标为待补充。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t9",
+  "title": "会议纪要",
+  "category": "办公分析",
+  "summary": "从讨论中拆出已定事项、待决分歧与责任分工。",
+  "art": 0,
+  "body": "请将{{会议原始记录}}整理为发给{{参会团队}}的会后纪要，会议主题是{{会议主题}}。\n\n先概括本次达成的结论，再分列已明确的决定、仍存在的分歧、需要补充的信息。将所有行动项整理成表格，字段包括任务、负责人、交付物、截止时间、依赖条件和验收方式。没有明确承诺的建议不得写成决定，未指定的责任人与日期写待确认。\n\n合并重复发言，保留影响决策的重要数字和条件。最后写一段不超过 100 字的群消息，提示成员优先核对哪些内容。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t10",
+  "title": "学习路线",
+  "category": "学习成长",
+  "summary": "按真实可用时间安排练习、反馈与阶段验收。",
+  "art": 1,
+  "body": "我想掌握{{学习主题}}，目前的基础是{{已有基础}}，每周可以投入{{每周时间}}，最终希望能独立完成{{目标作品}}。请为我制定一份以作品为终点的学习计划。\n\n先从目标倒推必要能力，分清必须掌握和可以稍后学习的内容。按周安排一个核心问题、一项动手练习、一份可检查的成果和具体的自测方法。把复习与修改计入每周预算，给第一天安排一个可以马上开始的小任务。\n\n最后说明怎样根据自测结果决定继续、回顾或降低难度。避免列出无法核实的课程、书目和链接。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t11",
+  "title": "错题诊断",
+  "category": "学习成长",
+  "summary": "定位推理中第一处偏差，用变式题验证是否真正理解。",
+  "art": 5,
+  "body": "请以耐心的辅导老师身份，根据{{原题}}、{{我的解题过程}}和{{学习阶段}}，帮助我找出最先出错的环节。\n\n逐步核对已有推理，先肯定正确的部分，再指出第一处偏差及其可能来源。区分概念误解、条件遗漏、计算失误和表达问题，证据不足时先问我当时为什么这样做。\n\n第一轮只给一个能让我继续思考的提示，等我回答后再决定是否补充示范。理解后出一道只改变一个关键条件的变式题，说明要检查的能力，暂时不要公布答案。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t12",
+  "title": "合作提案",
+  "category": "销售服务",
+  "summary": "把客户需求、交付范围与验收条件整理成一页提案。",
+  "art": 7,
+  "body": "请把{{客户需求}}、{{可提供的服务}}和{{已知限制}}整理为一份给客户决策人阅读的一页合作提案。\n\n先用客户熟悉的语言概括当前问题和预期改善。用一张表逐项对应需求、服务动作、交付物、所需配合与验收条件。清楚区分本次包含的内容、需要另行评估的内容，以及尚未确认的前提。遇到资料矛盾时单独指出，不自行补上价格或工期。\n\n最后提出一次低成本的验证方案，说明试行范围、判断依据和双方下一步需要确认的事项。全文克制具体，避免承诺无法验证的收益。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t13",
+  "title": "需求取舍",
+  "category": "产品设计",
+  "summary": "找出这一版必须做的功能，也说清推迟什么。",
+  "art": 5,
+  "body": "请围绕{{本期目标}}，从{{候选需求}}中选出值得优先投入的功能。可用资源和上线限制为{{资源限制}}。\n\n先把每项需求还原成用户遇到的具体困难，再与本期目标逐一对照。合并解决同一问题的需求，标出前后依赖。用表格分成这次做、以后做和暂不做三组，每项写一条理由和一个放弃它的代价。\n\n最后提出可独立交付的最小方案，并说明什么新证据会改变排序。缺少工期或用户反馈时列为待确认，避免自行估算成确定结论。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t14",
+  "title": "空白页引导",
+  "category": "产品设计",
+  "summary": "让第一次打开空白页面的人知道下一步点哪里。",
+  "art": 0,
+  "body": "请为{{页面名称}}设计空白状态。用户来这里想{{用户目标}}，页面目前提供{{可用操作}}。\n\n分别考虑第一次使用、筛选没有结果、内容已清空三种原因。每种情况写出页面标题、一句解释、一个主按钮及点击后的去向。标题说清发生了什么，解释告诉用户还可以做什么，按钮用动词开头且不超过六个字。\n\n把三种状态并排列成表格。当前功能无法恢复内容时，明确写出可走的替代路径。对无法区分的状态共用中性文案，别暗示数据已丢失。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t15",
+  "title": "流程减步",
+  "category": "产品设计",
+  "summary": "沿着用户的操作路径，找出可以少点几次的地方。",
+  "art": 4,
+  "body": "请以{{使用者}}完成{{具体任务}}为主线，检查{{操作步骤}}中所有关键环节。需要保留的限制是{{必须遵守的限制}}。\n\n把输入、选择、等待和确认分别列出，指出哪些信息反复索取，哪些选择可以延后，哪些步骤缺了必要反馈。给出一条简化后的操作路径，每步只保留一个主要动作，并说明用户看到什么才知道可以继续。\n\n用前后对照表列出删改理由。保留涉及授权或不可逆操作的必要确认，最后补上中途退出后如何继续。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t16",
+  "title": "故障排查",
+  "category": "技术开发",
+  "summary": "把模糊的报错变成有先后顺序的排查清单。",
+  "art": 7,
+  "body": "请依据{{运行环境}}、{{已脱敏的错误信息}}和{{最近改动}}，帮我排查{{异常现象}}。\n\n先还原异常发生前后的顺序，分清可以直接观察到的事实和仍待验证的推测。从成本低、可逆的检查开始，最多给出三个可能原因。逐一列出支持线索、相反证据、下一项检查以及看到什么结果应转向另一条路径。\n\n最终输出一份值班同事能照着走的清单。优先只读检查，避免索取凭据或完整日志。必要信息不足时，指出最有助于缩小范围的一条补充信息。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t17",
+  "title": "接口交接",
+  "category": "技术开发",
+  "summary": "让接入方了解字段含义、失败处理和变更风险。",
+  "art": 4,
+  "body": "请把{{接口说明}}和{{脱敏请求与响应}}整理成一份给{{接入团队}}使用的接口交接文档。\n\n开头说明这个接口何时调用、调用成功会得到什么。按请求和响应分别列出字段名称、类型、是否必填、单位、空值含义及来源。再整理常见失败情况，逐项说明调用方可采取的处理动作，特别标注重复提交可能带来的影响。\n\n原文与样例冲突之处单独列出，缺失的错误码和重试策略标为待核实。结尾给出联调前双方各需确认的事项。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t18",
+  "title": "上线计划",
+  "category": "技术开发",
+  "summary": "把发布步骤、观察信号和回退条件整理在一起。",
+  "art": 1,
+  "body": "请为{{变更内容}}制定一份上线计划。发布环境及时间窗口为{{发布条件}}，可以观察到的信号有{{监控指标}}，已有回退方式为{{回退方案}}。\n\n按上线前准备、小范围发布、扩大范围、完成核对四个阶段列出行动清单。每一步说明责任角色、预期现象和暂停条件。特别指出涉及数据格式变更、旧版本兼容和无法直接撤销的环节。\n\n另附一段异常时可发送的团队通知。没有依据的阈值或负责人留待确认，仅输出计划，保留人工决策点。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t19",
+  "title": "活动策划",
+  "category": "市场运营",
+  "summary": "从参与者的第一眼到活动结束，排好每个关键动作。",
+  "art": 4,
+  "body": "请为{{目标人群}}设计一场以{{活动目标}}为目的的活动。可以使用的渠道和资源为{{可用资源}}，时间与预算限制为{{执行限制}}。\n\n先写一句参与者愿意加入的理由，再按看到邀请、决定参加、完成互动、活动后跟进四步，分别列出参与者动作、运营准备和最可能中断的原因。设计一个资源不足时也能执行的简化方案。\n\n最后选出一个衡量目标的核心指标，写明计算方法与数据来源。对奖品、时间和权益只使用已确定的信息。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t20",
+  "title": "选题日历",
+  "category": "市场运营",
+  "summary": "把一个月的内容排成有连续感的发布计划。",
+  "art": 6,
+  "body": "请围绕{{内容主题}}，为{{发布平台}}上的{{读者群体}}安排四周选题。我每周能投入的时间及现有素材是{{创作资源}}。\n\n每周聚焦一个读者经常遇到的难题，四周之间有自然递进。按可用资源决定发布频率，逐篇给出暂定标题、开头要回答的问题、可复用素材和读者看完能做的事。标清哪些选题需要补充采访或证据。\n\n最后挑出最值得先做的一篇，给出三段式提纲。避免用未经证实的热度或平台规则为排期背书。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t21",
+  "title": "社群唤醒",
+  "category": "市场运营",
+  "summary": "给沉默的社群设计一次容易参与的轻量互动。",
+  "art": 3,
+  "body": "请结合{{社群主题}}、{{成员加入的目的}}和{{近期互动情况}}，设计一次不打扰成员的社群互动，遵守{{社群约定}}。\n\n从成员可以随手回答的问题切入，写出一段可直接发布的开场白，控制在八十字内。接着分别准备有人分享经验、只有简短回应、暂时无人回答时的接话方式。每条回复都要对前一条消息有实际回应。\n\n最后给出收尾消息和一条下次选题建议。避免点名催促、假造群友对话或许诺未经确认的福利。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t22",
+  "title": "封面构图",
+  "category": "视觉创意",
+  "summary": "用同一主题做三种缩小后依然清楚的封面。",
+  "art": 6,
+  "body": "请为{{作品主题}}设计三种封面构图，展示位置及比例为{{展示规格}}，需要出现的文字和元素为{{必备内容}}，视觉偏好是{{风格要求}}。\n\n分别尝试主体特写、大面积留白和前后景叙事。每种方案写清第一眼看到什么、主体占比、光线方向、文字区域及色彩对比。考虑小尺寸展示时哪些细节会丢失，给出可以删去的元素。\n\n最后推荐一种构图，并把它写成插画师能直接执行的画面描述。原有标题保持原文，文字排版要求单独列出。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t23",
+  "title": "品牌配色",
+  "category": "视觉创意",
+  "summary": "把品牌气质转成有使用分工的配色方案。",
+  "art": 5,
+  "body": "请根据{{品牌关键词}}和{{应用场景}}设计两套气质不同的配色方案。必须沿用的品牌色及限制是{{既有规范}}。\n\n每套方案给出主色、辅助色、背景色、正文色和强调色的十六进制色值，写明各自适合的使用位置。用同一个具体页面举例，说明标题、正文、主按钮和提示信息如何分配颜色。\n\n对比两套方案在小屏、暗光和灰度模式下的辨识风险，补充图标或文字提示建议。标明哪些色值需要进一步验证可读性，避免声称已经通过检测。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t24",
+  "title": "摄影清单",
+  "category": "视觉创意",
+  "summary": "把模糊的拍摄想法拆成现场可执行的镜头。",
+  "art": 0,
+  "body": "我要拍摄{{拍摄对象}}，照片用于{{使用场景}}。可用场地、时间和设备为{{拍摄条件}}，希望传达{{画面情绪}}。\n\n请按现场布置成本由低到高列出六个镜头，覆盖环境、主体和关键细节。每个镜头写清景别、机位、主体动作、光线方向和背景整理重点。说明照片后续裁切时需要预留的空间。\n\n挑出时间紧张时优先完成的三个镜头。若自然光不足或场地拥挤，分别给出无需新增设备的替代拍法，避免依赖未提供的道具。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t25",
+  "title": "岗位说明",
+  "category": "人力资源",
+  "summary": "把笼统的招聘需求写成候选人读得懂的岗位说明。",
+  "art": 2,
+  "body": "请把{{岗位名称}}的招聘需求整理为一份可供发布前审阅的说明。团队希望解决{{业务问题}}，日常工作和协作关系为{{工作内容}}，已确认的条件有{{岗位条件}}。\n\n先用两句话讲清岗位价值，再用具体动词列出核心职责及可观察的交付结果。将任职要求分成必须具备和可入职后学习两类，每项说明它支持哪项工作。\n\n删去无法衡量的空话，避免与岗位无关的个人条件。薪资、地点或福利信息缺失时单列待确认项，保留原有承诺的适用范围。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t26",
+  "title": "入职首周",
+  "category": "人力资源",
+  "summary": "让新同事知道每天学什么、找谁问、交付什么。",
+  "art": 1,
+  "body": "请为刚加入{{团队}}的{{岗位}}安排入职第一周。新人已经掌握{{已有经验}}，团队目前能提供{{可用支持}}。\n\n先列出上手前必须具备的资料、工具和最小必要权限，再按五个工作日设计计划。每天只设一个核心目标，搭配一项可独立完成的小任务，写明可以请教的角色、当天产出和如何确认已经学会。\n\n在第三天和第五天各安排一次简短交流，给出具体提问。若权限未开通或指导人临时缺席，提供不依赖内部敏感资料的备选任务。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t27",
+  "title": "成长面谈",
+  "category": "人力资源",
+  "summary": "用具体工作片段开启一次有行动结果的沟通。",
+  "art": 7,
+  "body": "我准备围绕{{成长目标}}开展一次一对一面谈。请根据{{近期工作观察}}和{{双方约定}}，拟一份对话提纲。\n\n从一件容易回忆的具体事情开始，分开写出实际行为、可观察的影响和仍需了解的背景。准备三句开放式问题，让对方先讲自己的判断。对双方看法一致和存在分歧的情况，各给出一句自然的回应。\n\n最后拟定一项可以共同尝试的改进动作，明确需要的支持和下次回顾时看什么。避免对性格或动机下结论，不替对方承诺。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t28",
+  "title": "竞品对照",
+  "category": "商业研究",
+  "summary": "按同一任务比较产品，区分已知差异和证据缺口。",
+  "art": 1,
+  "body": "请围绕{{用户任务}}，依据{{产品资料}}比较{{待比较产品}}，结论用于{{决策用途}}。\n\n先说明资料覆盖的版本、时间和适用范围。选出影响任务完成的五个关键维度，用同一口径制作对照表。每个判断附上简短的原文依据或资料位置，资料未提及的功能标为未知。遇到套餐、地区或计价周期不同的情况，写明可比条件。\n\n最后指出两个真正影响选择的差异，以及一个值得亲自体验确认的问题。证据不足时保留判断，避免强行排名。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t29",
+  "title": "机会筛选",
+  "category": "商业研究",
+  "summary": "为几个业务想法找出最值得先验证的假设。",
+  "art": 5,
+  "body": "请帮我从{{机会清单}}中选出值得先验证的方向。已有用户线索是{{用户反馈}}，可投入的资源是{{资源上限}}。\n\n逐项说明谁在什么情况下遇到困难、目前怎样解决、现有方案还留下什么问题。把有原始反馈支持的判断和团队推测分开。比较需求出现频率、切换成本、触达难度和验证代价，依据不足的格子留空。\n\n推荐一个优先方向，设计一次低成本验证，写明应观察的真实行为、可能推翻判断的信号和暂停条件。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t30",
+  "title": "行业速读",
+  "category": "商业研究",
+  "summary": "从厚资料中提炼真正会改变决策的变化。",
+  "art": 4,
+  "body": "请从{{行业资料}}中提取与{{研究问题}}直接相关的变化，整理成给{{阅读对象}}的一页简报。\n\n按影响程度选出最多三条发现。每条写清发生了什么、依据来自哪份资料、可能影响哪类参与者。涉及数字时一并保留单位、统计周期和样本范围。若不同来源结论相反，先比较口径，再说明分歧可能从哪里产生。\n\n结尾列出一个可以立即采取的行动和两个值得继续追踪的信号。对超出资料范围的趋势判断标明假设，避免把预测写成事实。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t31",
+  "title": "详情页改写",
+  "category": "电商运营",
+  "summary": "把商品参数变成买家能够核对的使用价值。",
+  "art": 3,
+  "body": "请为{{商品名称}}改写详情页，主要面向{{目标买家}}。可核实的商品资料为{{商品参数}}，需要提前说明的限制有{{使用边界}}。\n\n从买家选购时最容易犹豫的问题切入，给出首屏标题和一句简短说明。再按使用场景组织三段正文，每段包含一个具体需求、一项可核实的参数及其实际意义。对尺寸、兼容性或使用条件等可能造成误购的信息单独提示。\n\n最后写出三个购买前常见问答。原始资料里没有的功效、销量和对比结论均不添加。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t32",
+  "title": "退货归因",
+  "category": "电商运营",
+  "summary": "从退货留言里找到可以提前消除的误解。",
+  "art": 7,
+  "body": "请根据{{脱敏退货记录}}、{{商品说明}}和{{统计范围}}，整理一份退货原因分析。\n\n先辨认重复记录及描述不足的条目。按买家实际表达的问题建立分类，每条记录只计一个主要原因，其他问题作为补充标签。列出各类数量、占比、代表性表述和判断依据，说明占比使用的分母。缺少总成交量时只分析退货构成。\n\n区分详情页可以解释的问题与需要商品或物流团队核实的问题。优先推荐两项调整，并说明调整后如何观察效果。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t33",
+  "title": "直播讲解",
+  "category": "电商运营",
+  "summary": "按买家提问的顺序安排一段可演示的直播讲解。",
+  "art": 0,
+  "body": "请为{{商品资料}}中介绍的商品编写一段直播讲解，面向{{观众群体}}，时长控制在{{讲解时长}}，可以现场展示{{演示内容}}。\n\n先用一个真实使用场景开场，再依次回答适合谁、怎样使用、选购前要核对什么。把讲解整理成时间、主播口播、镜头动作三列，预留展示细节和回应评论的时间。每段口播尽量用自然短句。\n\n最后准备两个容易被追问的问题和回答。对未确认的价格、库存与售后承诺给出核实路径，避免制造虚假紧迫感。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t34",
+  "title": "周末微旅行",
+  "category": "生活规划",
+  "summary": "在时间和预算内，留出可以慢慢走的一段路。",
+  "art": 0,
+  "body": "请用{{候选地点和交通信息}}安排一次周末短途出行。出发和返回时间为{{时间范围}}，同行人的偏好与限制为{{同行需求}}，预算为{{预算上限}}。\n\n选择一个主要目的地，搭配一个可随时放弃的停靠点。按出发、游览、用餐、返程列出安排，标明交通衔接、休息留白和最迟返程节点。费用分成已知金额和待核实项目。\n\n再给出下雨或明显晚点时的简化方案。资料没有覆盖的营业时间、班次和票价统一列入出发前核对清单。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t35",
+  "title": "搬家倒排",
+  "category": "生活规划",
+  "summary": "把搬家前后的杂事按先后依赖排好。",
+  "art": 2,
+  "body": "请根据{{搬家日期}}、{{两处住所的交接安排}}、{{大件与易碎物品}}及{{可用人手}}，倒排一份搬家清单。\n\n从交钥匙和入住当天往前推，标出必须提前预约、需要等待他人确认和可以独自完成的任务。按阶段列出最晚完成时间、前置条件、负责角色和完成标志。给纸箱设计简单编号，让人看一眼就知道搬到哪个房间。\n\n最后列出第一晚要随身带的物品，以及搬运延误时应优先保住的三件事。未确认的物业规则标为待询问。",
+  "personal": false,
+  "version": 1
+ },
+ {
+  "id": "t36",
+  "title": "兴趣练习表",
+  "category": "生活规划",
+  "summary": "把一直想学的爱好拆成一周能完成的小作品。",
+  "art": 6,
+  "body": "我想练习{{兴趣项目}}，目前的基础是{{已有基础}}，一周能利用的时间和工具是{{可用条件}}。我希望最终做出{{想完成的作品}}。\n\n请把作品缩小到七天内可以完成的版本，再按制作顺序安排练习。每天只练一个动作，写明开始前要准备什么、练到什么程度可以停、怎样把当天的成果接到第二天。安排一次回看和修改，保留一天机动时间。\n\n最后提供一个忙碌日也能完成的五分钟练习，以及三个可以自己观察的进步信号。",
+  "personal": false,
+  "version": 1
+ }
+]}
+// Order and appearance are independent of shelf capacity. New categories come from the
+// saved templates themselves, so existing prototype records need no migration.
+const sceneThemes=[
+ ['内容创作',0,'PenLine','#30604f','#244f43'],
+ ['办公分析',1,'ChartNoAxesCombined','#305169','#284d65'],
+ ['销售服务',3,'MessagesSquare','#813f35','#78382e'],
+ ['学习成长',2,'BookOpen','#765831','#775225'],
+ ['产品设计',5,'Lightbulb','#574466','#514461'],
+ ['技术开发',7,'ListTree','#344760','#2c405d'],
+ ['市场运营',4,'Target','#24615e','#1d504a'],
+ ['视觉创意',6,'Clapperboard','#864d3c','#714535'],
+ ['人力资源',2,'UserRound','#485c40','#3c512f'],
+ ['商业研究',1,'Compass','#3e4a68','#394261'],
+ ['电商运营',3,'Folders','#864442','#7d3e32'],
+ ['生活规划',0,'NotebookPen','#6a5737','#6a4c29']
+].map(([name,art,sign,color,cloth])=>({name,art,sign,color,cloth}))
+const sceneTheme=category=>{
+ const fixed=sceneThemes.find(t=>t.name===category)
+ if(fixed)return fixed
+ const code=Array.from(category||'其他').reduce((n,x)=>(n*31+x.codePointAt(0))>>>0,0)
+ const t=sceneThemes[code%sceneThemes.length]
+ return {...t,art:null,sign:'Layers3',name:category}
+}
+function sceneOptions(current=''){
+ const names=[...sceneThemes.map(t=>t.name),...stock.templates.map(t=>t.category),...personalCards().map(t=>t.category).reverse(),current,'其他']
+ return [...new Set(names.filter(Boolean))]
+}
+const distinctScene=value=>{
+ const key=s=>s.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'')
+ return sceneOptions().find(n=>key(n)===key(value))||value
+}
+
+
+const $=(q,el)=>el?el.querySelector(q):pop.querySelector(q)||main.querySelector(q),$$=(q,el=main)=>[...el.querySelectorAll(q)]
+const esc=s=>String(s??'').replace(/[<>&'"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&#39;','"':'&quot;'}[c]))
+const icon=n=>n?`<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg>`:''
+const btn=(k,t,ic='',cls='btn',extra='')=>`<button data-act="${esc(k)}" class="${cls}" ${extra}>${icon(ic)}${t}</button>`
+const repeat=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('')
+const colors=['#102c27','#122737','#0c3329','#441e22','#083130','#281f43','#28392e','#152538']
+const options=(a,v)=>a.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('')
+const artNames=['羽笔','远航','白鹿','秋狐','灯塔','观星','云鹤','时光']
+const codeOf=c=>Number.isInteger(c.art)&&colors[c.art]?c.art:0
+const validImg=s=>typeof s==='string'&&/^data:image\/(?:png|webp|jpeg);base64,[a-z0-9+/=]+$/i.test(s)
+const frame6=`<svg class="arcFrame" viewBox="0 0 300 450" preserveAspectRatio="none" fill="none" stroke="#f2ce89" aria-hidden="true">
+ <rect x="6" y="6" width="288" height="438" rx="11" stroke-width="1.3"/>
+ <path stroke-width=".7" d="M35 12H265q0 23 23 23v380q-23 0-23 23H35q0-23-23-23V35q23 0 23-23Z"/>
+ ${repeat(4,i=>`<g transform="translate(${i%2?300:0},${i>1?450:0}) scale(${i%2?-1:1},${i>1?-1:1})" fill="#f3d285" stroke-width=".6"><path d="M12 13Q26 13 26 26Q13 26 12 13ZM16 31q18 0 16-17q6 21-16 17Z"/><circle cx="26" cy="12" r="2"/><circle cx="12" cy="26" r="2"/></g>`)}
+ </svg>`
+function face(c){
+ if(c.cardKind==='template')return volumeFace(c)
+ const i=codeOf(c),a=validImg(c.photo),typed=c.print===true
+ const title=c.heading||c.title||'未命名',n=Array.from(title).length
+ const num=['I','II','III','IV','V','VI','VII','VIII'][i],ver=c.version>0?'V'+c.version:''
+ const art=typed?`<svg class="arcPrint" viewBox="0 0 300 450" fill="none" stroke="#eec680"><circle cx="150" cy="107" r="23" fill="#f0d092"/><path d="M45 324H255M45 331H255M45 338H255"/>${repeat(60,j=>`<path transform="rotate(${j*6} 150 107)" d="M150 78V${j%3===0?52:62}"/>`)}${repeat(13,j=>`<path d="M16 ${289+j*4}C90 ${213+j*5} 175 ${373-j*2} 284 ${248+j*7}" stroke-width=".8"/>`)}</svg>`:`<span class="arcArt ${a?'photo':''}" style="${a?'background-image:url('+c.photo+')':''}"></span><span class="arcVignette"></span>`
+ return `<span data-kind="prompt" class="arcFace${c.cardKind==='prompt'?' prompt-cover':''}${typed?' print':''}" style="--ax:${.17+(i%4)*33.22}%;--ay:${i>3?99.5:.5}%;--paint:${colors[i]}">${art}${frame6}<span class="arcNum">${c.cardKind==='prompt'?icon('PenLine')+'提示词':num}</span><span class="arcTitle" style="font-size:${typed?Math.min(18,145/Math.min(n,12)):Math.min(11.5,80/Math.min(n,14))}cqw">${esc(title)}</span><span class="arcKind">${esc(c.category||'灵感')+(ver?' · '+esc(ver):'')}</span></span>`
+}
+const back=c=>c?.cardKind==='template'?volumeBack(c):'<span class="arcBack" data-kind="prompt" aria-hidden="true"></span>'
+// A category-bound bookplate for templates. It keeps the creator's illustration,
+// uploaded photo or typeset cover while the book itself identifies the object.
+const cloth=c=>sceneTheme(c.category).cloth
+const binding='<span class="vol-spine" aria-hidden="true"><i></i></span>'
+function volumeBack(c){
+ return `<span class="arcBack volume" data-kind="template" aria-hidden="true" style="--cloth:${cloth(c)}">${binding}<span class="vol-inlay"><i>${icon('BookOpen')}</i></span></span>`
+}
+function volumeFace(c){
+ const i=codeOf(c),photo=validImg(c.photo),type=c.print===true
+ const title=c.heading||c.title||'未命名',n=Array.from(title).length
+ const fields=slotNames(c.body).length
+ const art=type?`<svg class="vol-sun" viewBox="0 0 200 220" stroke="currentColor" fill="none" aria-hidden="true">
+  ${repeat(32,j=>`<path transform="rotate(${j*11.25} 100 110)" d="M100 74V${j%2===0?35:56}"/>`)}
+  <circle cx="100" cy="110" r="29" stroke-width="1.5"/><circle cx="100" cy="110" r="24" fill="currentColor"/>
+  </svg>`:`<span class="arcArt${photo?' photo':''}"${photo?' style="background-image:url('+c.photo+')"':''}></span>`
+ const scale=n<=6?11.6:n<=12?9.6:7.7
+ return `<span class="arcFace volume${type?' vol-print':''}" data-kind="template" style="--cloth:${cloth(c)};--ax:${.17+(i%4)*33.22}%;--ay:${i>3?99.5:.5}%;">${binding}
+  <span class="vol-top">${icon('BookOpen')}模板</span>
+  <span class="vol-picture" aria-hidden="true"><span class="vol-window">${art}</span></span>
+  <span class="vol-name" style="--size:${scale}cqw"><span>${esc(title)}</span></span>
+  <span class="vol-caption">${esc(c.category||'场景')}<i></i>${fields?fields+' 个填空':'直接使用'}</span>
+ </span>`
+}
+
+const token6=/(?<!\{)\{\{([^{}\r\n]{1,64})\}\}(?!\})/gu
+const slotNames=text=>[...new Set([...(text||'').matchAll(token6)].map(m=>m[1].trim()).filter(Boolean))]
+let activeDetail,draftDetail
+function detail(c){
+ activeDetail=c
+ const vars=slotNames(c.body)
+ const fields=vars.map((name,i)=>`<label class="fbox">${esc(name)}<input data-slot="${i}" placeholder="填写${esc(name)}" autocomplete="off"></label>`).join('')
+ modal(c.title,`<div class="popgrid"><div><div class="popcover">${foxOn()?foxStudio.template(c):face(c)}</div></div><div><p class="hint6">${esc(c.summary||c.category)}</p>${fields}<div id="readBody" class="preview6"></div></div></div>
+ <div class="poprow">${btn('d-fav',liked(c)?'已收藏':'收藏','Star','link')}${btn('d-use','带入生成','WandSparkles')}${btn('d-copy','复制提示词','Copy','btn primary')}</div>`,true)
+ const inputs=$$('[data-slot]',pop)
+ const update=()=>{draftDetail=c.body.replace(token6,(all,k)=>inputs[vars.indexOf(k.trim())]?.value.trim()||all);$('#readBody').textContent=draftDetail}
+ inputs.forEach(el=>el.oninput=update);update()
+}
+
+const spread=(()=>{
+ const s={first:0,tab:0,group:'',q:'',expanded:false}
+ const byTheme=c=>sceneTheme(c.category)
+ let root,all=[],groups=[],items=[],available=[],events=null,lastDraw='',drawToken=0
+ const actionBtn=(k,t,i='',css='',a='')=>btn('sp-'+k,t,i,css,a)
+ const pressed=x=>'aria-pressed="'+Boolean(x)+'"'
+ const label=t=>'aria-label="'+esc(t)+'" title="'+esc(t)+'"'
+ const sets=()=>[['全部',()=>true],['我的模板',c=>c.personal],['精选模板',c=>!c.personal],['收藏',D.liked]]
+ const vars=c=>slotNames(c.body)
+ const star=(c,i)=>actionBtn('fav-'+i,'','Star','tool6 shelf-star',label((D.liked(c)?'取消收藏':'收藏')+' · '+c.title)+' '+pressed(D.liked(c)))
+ function data(){
+  all=D.cards()
+  const keywords=s.q.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  const scope=all.filter(sets()[s.tab][1])
+  available=scope.filter(c=>{
+   if(!keywords.length)return true
+   const text=[c.title,c.category,c.summary,c.body].join(' ').toLocaleLowerCase()
+   return keywords.every(x=>text.includes(x))
+  })
+  const inScope=new Set(scope.map(c=>c.category))
+  if(!inScope.has(s.group))s.group=''
+  groups=sceneOptions().filter(n=>n&&inScope.has(n))
+  items=available.filter(c=>!s.group||s.group===c.category)
+ }
+ function tabs(){
+  $('.s-tabs',root).innerHTML=sets().map(([title,select],i)=>actionBtn('tab-'+i,esc(title)+(i<2?' <small>'+all.filter(select).length+'</small>':''),'','s-tab',pressed(s.tab===i))).join('')+actionBtn('classic','经典示例','','s-tab')
+ }
+ function head(){
+  return `<div class="s-head"><h1>场景模板</h1>
+   <div class="s-tabs" aria-label="模板范围"></div>
+   <div class="s-actions"><label class="sp-search">${icon('Search')}<input type="search" autocomplete="off" aria-label="搜索标题或内容" maxlength="120" placeholder="搜索标题或内容" value="${esc(s.q)}"></label>
+    ${actionBtn('create','新建模板','Plus','btn')}</div></div>`
+ }
+ function noResults(){
+  const filtered=s.group||s.q
+  const text=filtered?'没有符合条件的内容':s.tab===1?'还没有自己的模板':'还没有收藏模板'
+  return `<div class="s-none">${icon('BookOpen')}<h3>${text}</h3>${actionBtn('reset',filtered?'清空筛选':'浏览全部模板',filtered?'RotateCcw':'ArrowRight','link')}</div>`
+ }
+ function render(){
+  reset()
+  root=document.createElement('section');root.className='shelf template-desk'
+  root.innerHTML=head()+`<div id="caseShelf" aria-label="分类卡盒"></div><section class="catalogue" id="templatesList"><div id="caseBar"></div><div id="casesGrid"></div></section>`+
+   actionBtn('top','','ArrowRight','s-to-top',label('回到顶部')+' hidden')
+  main.replaceChildren(root)
+  const input=$('.sp-search input',root)
+  const search=()=>{if(s.q===input.value)return;s.q=input.value;refresh()}
+  input.addEventListener('input',e=>{if(!e.isComposing)search()})
+  input.addEventListener('compositionend',search)
+  events=new AbortController()
+  bindShelf()
+  window.addEventListener('scroll',onScroll,{passive:true,signal:events.signal})
+  refresh()
+ }
+ function refresh(){
+  if(!root?.isConnected)return
+  stopDrawing();data();tabs();boxes();listTemplates();onScroll()
+ }
+ function onScroll(){
+  if(!root?.isConnected)return
+  const b=$('.s-to-top',root)
+  b.hidden=window.scrollY<230
+ }
+ function scrollUp(){
+  window.scrollTo({top:0,left:0,behavior:D.motion()?'smooth':'instant'})
+  $('.s-head h1').setAttribute('tabindex','-1');$('.s-head h1').focus({preventScroll:true})
+ }
+ function caseBox(group,i){
+  const t=byTheme({category:group})
+  const list=available.filter(c=>c.category===group)
+  const lead=list.find(c=>c.art===t.art)||list[0]
+  const pose={...lead,cardKind:'template',art:lead?.art??t.art}
+  const roman=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][i]||i+1
+  const length=Array.from(group).length
+  return `<button class="case-box" data-act="sp-case-${i}" aria-label="${esc(group)}卡盒，${list.length} 张模板" aria-pressed="${group===s.group}" style="--fabric:${t.color}" ${!list.length?'disabled':''}>
+   <span class="case-pack"><span class="case-shadow"></span><span class="case-body"></span>
+   <span class="case-pack-back"></span><span class="case-pack-mid"></span><span class="case-pack-top">${D.face(pose)}</span>
+   <span class="case-board"><span class="case-foil"></span>
+    <span class="case-title${length>6?' case-long':length>4?' case-medium':''}">${esc(group)}</span>
+    <span class="case-count">${list.length} 张模板</span>
+    <span class="case-mark">${icon(t.sign)}</span></span>
+    <span class="case-spine">${roman}</span></span></button>`
+ }
+ const narrow=matchMedia('(max-width:700px)')
+ const capacity=()=>narrow.matches?2:4
+ const pageCount=()=>Math.ceil(groups.length/capacity())
+ const pageIndex=()=>Math.floor(s.first/capacity())
+ const sceneCount=n=>available.filter(c=>c.category===n).length
+ function boxes(direction=0){
+  const tray=$('#caseShelf')
+  tray.hidden=!groups.length||!!s.q
+  if(tray.hidden){tray.replaceChildren();return}
+  const size=capacity(),pages=pageCount(),page=Math.min(pageIndex(),pages-1)
+  s.first=page*size
+  const set=groups.slice(s.first,s.first+size)
+  const nav=pages<=1?'':`<div class="scene-pages">
+   ${actionBtn('prevpage','','ChevronLeft','scene-step',label('上一组场景'))}
+   <span aria-live="polite" aria-atomic="true"><b>${page+1}</b> / ${pages}</span>
+   ${actionBtn('nextpage','','ChevronRight','scene-step',label('下一组场景'))}</div>`
+  tray.innerHTML=`<div class="scene-tools">
+   ${actionBtn('scenes','全部场景 <small>'+groups.length+'</small>'+icon('ChevronDown'),'LayoutGrid','scene-index','aria-haspopup="dialog"')}
+   ${nav}</div>
+   <div class="case-tray" data-count="${set.length}" aria-label="第 ${page+1} 组，共 ${pages} 组">${set.map((n,i)=>caseBox(n,s.first+i)).join('')}</div>`
+  if(direction&&D.motion())$$('.case-box',tray).forEach((b,i)=>b.animate([
+   {opacity:.12,transform:'translateX('+direction*(narrow.matches?8:18)+'px)'},{opacity:1,transform:'none'}
+  ],{duration:220,delay:(direction>0?i:set.length-1-i)*23,fill:'backwards',easing:'ease-out'}))
+ }
+ function turnPage(delta,focus=''){
+  if(pageCount()<=1||$('#caseShelf').hidden)return
+  stopDrawing()
+  s.first=((pageIndex()+delta+pageCount())%pageCount())*capacity()
+  boxes(delta)
+  if(focus)$(focus,root)?.focus({preventScroll:true})
+ }
+ function bindShelf(){
+  const shelf=$('#caseShelf')
+  const listen={signal:events.signal,passive:true}
+  narrow.addEventListener('change',()=>{
+   stopDrawing()
+   if(s.group)s.first=Math.max(0,groups.indexOf(s.group))
+   boxes()
+  },listen)
+  let start
+  shelf.addEventListener('touchstart',e=>{
+   start=e.touches.length===1&&e.target.closest('.case-tray')?e.touches[0]:null
+  },listen)
+  shelf.addEventListener('touchcancel',()=>{start=null},listen)
+  // Claim a horizontal gesture before the browser starts inertial scrolling,
+  // so the next tap is delivered. Leave vertical scrolling and zoom untouched.
+  shelf.addEventListener('touchmove',e=>{
+   if(!start||!e.cancelable||e.touches.length!==1||pageCount()<=1)return
+   const finger=e.touches[0],dx=Math.abs(finger.clientX-start.clientX),dy=Math.abs(finger.clientY-start.clientY)
+   if(dx>8&&dx>dy*1.45)e.preventDefault()
+  },{signal:events.signal,passive:false})
+  shelf.addEventListener('touchend',e=>{
+   if(!start)return
+   const dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY
+   start=null
+   if(Math.abs(dx)>38&&Math.abs(dx)>Math.abs(dy)*1.45){
+    if(e.cancelable)e.preventDefault()
+    turnPage(dx<0?1:-1)
+   }
+  },{signal:events.signal,passive:false})
+ }
+ function sceneMenu(){
+  stopDrawing()
+  modal('全部场景',`<div class="scene-browser">
+   <label class="scene-search">${icon('Search')}<input id="sceneSearch" type="search" aria-label="搜索场景" placeholder="搜索场景名称" autocomplete="off"></label>
+   <div class="scene-options" id="sceneOptions"></div>
+   <div class="scene-bottom">${actionBtn('overview','查看全部 '+available.length+' 张模板','Layers3','link')}</div>
+  </div>`,true)
+  pop.classList.add('scene-picker')
+  const input=$('#sceneSearch')
+  const filter=()=>{
+   const q=input.value.trim().toLocaleLowerCase()
+   $('#sceneOptions').innerHTML=groups.map((name,i)=>{
+    if(!name.toLocaleLowerCase().includes(q))return ''
+    const t=sceneTheme(name)
+    return actionBtn('choose-'+i,`<span class="scene-symbol" style="--tone:${t.color}">${icon(t.sign)}</span><span class="scene-label">${esc(name)}</span>${s.group===name?icon('Check'):'<small>'+sceneCount(name)+'</small>'}`,'','scene-option',pressed(s.group===name))
+   }).join('')||'<p class="scene-empty">没有匹配的场景</p>'
+   $('#sceneOptions').scrollTop=0
+  }
+  filter()
+  input.oninput=filter
+  input.onkeydown=e=>{
+   if(e.key==='Enter'&&!e.isComposing&&$$('.scene-option',pop).length===1)$('.scene-option',pop).click()
+  }
+  if(!narrow.matches)input.focus({preventScroll:true})
+ }
+ function chooseScene(group){
+  stopDrawing()
+  if(pop.open)pop.close()
+  s.group=group
+  s.first=group?Math.max(0,groups.indexOf(group)):0
+  refresh()
+  const target=group?$('.case-box[aria-pressed=true]',root):$('.scene-index',root)
+  target?.focus({preventScroll:true})
+ }
+ function listTemplates(){
+  const count=items.length
+  const name=s.q?'搜索结果':s.group||['全部模板','我的模板','精选模板','收藏模板'][s.tab]
+  const select=(!available.length||!$('#caseShelf').hidden||groups.length<2)?'':`<select id="caseSelect" aria-label="模板分类">${options(['全部分类',...groups],s.group||'全部分类')}</select>`
+  $('#caseBar').innerHTML=`<div class="s-sub"><div class="scene-context"><h2 title="${esc(name)}"><span>${esc(name)}</span><small>${count}</small></h2>
+   ${s.group?actionBtn('all','清除分类','X','s-clear',label('清除分类')):''}
+    ${select}</div>
+   ${count?actionBtn('random','抽一张','Layers3','btn primary draw-template',label('从'+(s.group?'「'+s.group+'」的':s.q?'搜索结果中的':s.tab===0?'全部':'「'+name+'」中的')+' '+count+' 张模板中抽一张'))+actionBtn('layout',s.expanded?'收起牌组':'全部展开',s.expanded?'ChevronsDownUp':'LayoutGrid','s-mode',pressed(s.expanded)):''}</div>`
+  if($('#caseSelect'))$('#caseSelect').onchange=e=>{s.group=e.target.selectedIndex?e.target.value:'';s.first=Math.max(groups.indexOf(s.group),0);refresh()}
+  const grid=$('#casesGrid')
+  grid.classList.toggle('case-open',s.expanded);grid.classList.toggle('case-empty',!count)
+  grid.innerHTML=count?items.map((c,i)=>{
+   const count=vars(c).length
+   return `<article class="case-row" data-id="${esc(c.id)}"><button data-act="sp-read-${i}" class="row-open" aria-label="使用模板 · ${esc(c.title)}">
+   <span class="case-thumb">${D.face(c)}</span>
+   <span class="row-text"><strong>${esc(c.title)}</strong><span>${esc(c.summary||c.body)}</span><small>${esc(c.category)}　·　${count?count+' 个填写项':'可直接使用'}</small></span></button>
+   ${star(c,i)}</article>`
+  }).join(''):noResults()
+  if(D.motion())$$('.case-row',grid).slice(0,12).forEach((el,i)=>el.animate([{opacity:.1,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:225,delay:Math.min(i,6)*18,fill:'backwards'}))
+ }
+ function toggleStar(c,el){
+   D.favorite(c,el)
+ }
+ function refreshStar(card){
+  if(!root?.isConnected)return
+  const old=items
+  data();tabs()
+  if(items.length!==old.length||items.some((c,i)=>c.id!==old[i]?.id)){refresh(true);return}
+  const i=items.findIndex(c=>c.id===card.id)
+  const mark=$('[data-act="sp-fav-'+i+'"]',root)
+  if(mark)mark.outerHTML=star(card,i)
+
+ }
+ function stopDrawing(){
+  if(!root?.dataset.drawing)return
+  drawToken++
+  delete root.dataset.drawing
+  $('.case-pull',root)?.remove()
+  $('.case-box.pulling',root)?.classList.remove('pulling')
+ }
+ async function drawTemplate(){
+  if(!items.length||root.dataset.drawing)return
+  const pool=items.length>1?items.filter(c=>c.id!==lastDraw):items
+  const c=pool[Math.floor(Math.random()*pool.length)]
+  const token=++drawToken
+  root.dataset.drawing='yes'
+  const index=groups.indexOf(c.category)
+  const targetPage=Math.floor(index/capacity())
+  // The complete filtered set is eligible, even when a different row of boxes is on screen.
+  if(!$('#caseShelf').hidden&&targetPage!==pageIndex()&&index>=0){
+   const direction=Math.sign(targetPage-pageIndex())
+   s.first=index
+   boxes(direction)
+   if(D.motion())await new Promise(resolve=>setTimeout(resolve,270))
+  }
+  if(token!==drawToken||!root?.isConnected)return
+  if(pop.open){stopDrawing();return}
+  lastDraw=c.id
+  if(!D.motion()){delete root.dataset.drawing;return D.detail(c)}
+  const box=$('[data-act="sp-case-'+index+'"]',root)
+  let rect=box?.querySelector('.case-pack-top')?.getBoundingClientRect()
+  if(!rect?.width||rect.top<0||rect.bottom>innerHeight){
+   const trigger=$('.draw-template',root).getBoundingClientRect()
+   const width=Math.min(108,trigger.width)
+   rect={width,left:trigger.left+(trigger.width-width)/2,top:trigger.top+trigger.height/2-width*.75}
+  }else box.classList.add('pulling')
+  const fly=document.createElement('div')
+  fly.className='case-pull'
+  fly.innerHTML=`<span class="case-rotor"><span>${D.back(c)}</span><span>${D.face(c)}</span></span>`
+  Object.assign(fly.style,{top:rect.top+'px',left:rect.left+'px',width:rect.width+'px'})
+  root.append(fly)
+  const x=innerWidth*.5-rect.left-rect.width/2,y=innerHeight*.48-rect.top-rect.width*.75
+  const endScale=Math.min(235,innerWidth*.5,innerHeight*.53)/rect.width
+  const flight=fly.animate([{opacity:0,transform:'translateY(14%) rotate(-7deg)'},{opacity:1,transform:'translateY(-24%) rotate(4deg)',offset:.33},{opacity:1,transform:`translate(${x}px,${y}px) scale(${endScale})`,offset:.89},{opacity:1,transform:`translate(${x}px,${y}px) scale(${endScale})`}],{duration:890,fill:'both',easing:'cubic-bezier(.3,.04,.38,1)'})
+  $('.case-rotor',fly).animate([{transform:'rotateY(0deg)'},{transform:'rotateY(180deg)'}],{duration:430,delay:285,fill:'both'})
+  flight.onfinish=()=>{
+   fly.remove();box?.classList.remove('pulling')
+   if(token!==drawToken||!root?.isConnected)return
+   delete root.dataset.drawing
+   if(!pop.open)D.detail(c)
+  }
+ }
+ function action(k,el){
+  if(!root?.isConnected)return
+  const [,key,index]=k.split('-'),i=Number(index)
+  if(key==='top')return scrollUp()
+  if(key==='scenes')return sceneMenu()
+  if(key==='choose')return chooseScene(groups[i])
+  if(key==='overview')return chooseScene('')
+  if(key==='nextpage'||key==='prevpage')return turnPage(key==='nextpage'?1:-1,'[data-act="'+k+'"]')
+  if(key!=='random')stopDrawing()
+  if(key==='classic')return classic()
+  if(key==='create')return newCard(s.group)
+  if(key==='tab'||key==='reset'){
+   if(key==='tab')s.tab=i
+   else if(!s.group&&!s.q)s.tab=0
+   s.first=0;s.group='';s.q='';$('.sp-search input').value='';refresh();scrollUp();return
+  }
+  if(key==='layout'){
+   s.expanded=!s.expanded
+   listTemplates()
+   return
+  }
+  if(key==='case'||key==='all'){
+    const value=key==='case'?groups[i]:''
+    s.group=s.group===value?'':value
+    stopDrawing();data();$$('.case-box',root).forEach(b=>b.setAttribute('aria-pressed',String(groups[+b.dataset.act.split('-')[2]]===s.group)))
+    listTemplates()
+    if(s.group&&$('#caseBar').getBoundingClientRect().bottom>innerHeight)$('#caseBar').scrollIntoView({behavior:D.motion()?'smooth':'instant',block:'nearest'})
+   return
+  }
+  if(key==='fav'&&index!=null){if(items[i])toggleStar(items[i],el.closest('article'));return}
+  if(key==='read'&&items[i])return D.detail(items[i])
+  if(key==='random')return drawTemplate()
+
+ }
+ function keys(e){
+
+  if(!['ArrowLeft','ArrowRight'].includes(e.key)||!items.length)return
+  if(e.target.closest('#caseShelf')){
+   e.preventDefault()
+   const d=e.key==='ArrowRight'?1:-1
+   const visible=$$('.case-box',root),at=visible.indexOf(document.activeElement)
+   if(at>=0&&visible[at+d])visible[at+d].focus()
+   else turnPage(d,d>0?'.case-box:first-child':'.case-box:last-child')
+   return
+  }
+  const row=$$('.row-open',root),i=row.indexOf(document.activeElement)
+  e.preventDefault()
+  row[i<0?0:(i+(e.key==='ArrowRight'?1:-1)+row.length)%row.length]?.focus()
+ }
+ function created(c){
+  s.tab=1;s.group='';s.q='';if(!root?.isConnected)return;$('.sp-search input').value=''
+  data();s.first=Math.max(0,groups.indexOf(c.category))
+  refresh();scrollUp()
+ }
+ function reset(){
+  events?.abort();drawToken++;root=null
+ }
+ return {render,action,keys,reset,created,refreshStar}
+})()
+
+ const deckOn=()=>document.documentElement.dataset.skin==='deck'
+ const foxOn=()=>document.documentElement.dataset.skin==='pop'
+ function modal(title,html,wide=false){
+  pop.className='scene-dialog'+(wide?' wide':'')
+  pop.innerHTML=`<div class="pophead"><h2 id="dlgName" tabindex="-1" autofocus>${esc(title)}</h2>${btn('close','','X','tool6','aria-label="关闭"')}</div>`+html+'<p class="scene-message" role="status" hidden></p>'
+  if(!pop.open)pop.showModal()
+  pop.scrollTop=0
+  $('#dlgName').focus({preventScroll:true})
+ }
+ function say(text){
+  const out=pop.querySelector('.scene-message')
+  if(!pop.open||!out)return toast(text)
+  out.hidden=false;out.textContent=text
+ }
+ const built=new Map(stock.templates.map(c=>[c.id,{...c,cardKind:'template'}]))
+ function isBook(t){
+  return t?.kind==='prompt'&&t.sceneCard?.v===1&&typeof t.text==='string'&&typeof t.title==='string'
+ }
+ function source(t){
+  if(!isBook(t))return null
+  const c=built.get(t.sceneCard.source)
+  return c&&t.text===c.body&&t.title===c.title&&t.category===c.category?c:null
+ }
+ function sameOriginal(a,b){
+  const c=source(a)
+  if(!c||c!==source(b))return false
+  const plain=t=>!t.url&&!t.attachments?.length&&!t.communityId&&t.sceneCard.art===c.art&&
+   (t.project||localProject)===localProject&&Array.isArray(t.tags)&&t.tags.length===1&&t.tags[0]==='场景模板'
+  return plain(a)&&plain(b)
+ }
+ function asBook(t){
+  return {id:t.id,title:t.title,category:t.category||'其他',body:t.text,art:codeOf(t.sceneCard),cover:t.sceneCard.cover,cardKind:'template',personal:true,summary:t.text.slice(0,54)+(t.text.length>54?'…':'')}
+ }
+ function personalCards(){
+  const mine=phrases.filter(t=>isBook(t)&&!source(t))
+  return mine.map((t,i)=>({...asBook(t),seq:9+mine.length-1-i}))
+ }
+ function cards(){return [...personalCards(),...built.values()]}
+ function owned(c){return phrases.find(t=>c.personal?t.id===c.id:source(t)?.id===c.id)}
+ function liked(c){const t=owned(c);return !!t&&t.favorite!==false}
+ async function storeBook(c,star,existing){
+  // A failed write stays queued in the data folder. Finish it before creating a new ID.
+  if(!await vault.retryPending())throw Error('storage')
+  if(!existing){
+   existing=c.personal?phrases.find(t=>isBook(t)&&t.title===c.title&&t.category===c.category&&t.text===c.body):owned(c)
+   if(existing&&(c.personal||existing.favorite===star))return asBook(existing)
+  }
+  const item=existing?{...existing,favorite:star}:{
+   id:uid(),title:c.title,kind:'prompt',category:c.category,tags:['场景模板'],text:c.body,created:Date.now(),
+   pinned:false,favorite:star,project:localProject,sceneCard:{v:1,art:codeOf(c),source:c.personal?'':c.id,...(c.cover?{cover:c.cover}:{})}
+  }
+  let retry=false
+  try{
+   await saveLibraryChanges([item],undefined,()=>{
+    if(existing)Object.assign(existing,item);else phrases.unshift(item)
+    refreshQuick()
+    if(retry&&!main.hidden)spread.render()
+   })
+  }catch(err){retry=true;throw err}
+  return asBook(item)
+ }
+ const saving=new Set()
+ async function favorite(c,el){
+  if(!c||saving.has(c.id))return
+  const was=liked(c)
+  saving.add(c.id)
+  try{
+   await storeBook(c,!was,owned(c))
+   if(!was&&motion()&&el?.isConnected&&!main.hidden){
+    const from=el.getBoundingClientRect(),to=main.querySelector('[data-act=sp-tab-3]')?.getBoundingClientRect()
+    if(to&&to.top>0){
+     const tile=make('div',null,'fly6')
+     tile.innerHTML=face(c);main.append(tile)
+     const x=from.left+Math.min(from.width/2,73),y=from.top+from.height/2
+     Object.assign(tile.style,{width:'84px',left:x-42+'px',top:y-63+'px'})
+     const flight=tile.animate([{transform:'scale(1)'},{transform:'translate('+(to.left+to.width/2-x)+'px,'+(to.top+to.height/2-y)+'px) scale(.1)',opacity:.35}],{duration:560,easing:'ease-in-out'})
+     flight.onfinish=flight.oncancel=()=>tile.remove()
+    }
+   }
+   spread.refreshStar(c)
+   if(pop.open&&activeDetail===c&&$('[data-act=d-fav]',pop))$('[data-act=d-fav]',pop).innerHTML=icon('Star')+(was?'收藏':'已收藏')
+   say(was?'已取消收藏，词库中的副本仍保留。':'已收藏到词库 · 我的')
+  }catch{say('收藏未保存，请检查工作台的数据位置。')}
+  finally{saving.delete(c.id)}
+ }
+ function workshop(){
+  const mine=personalCards()
+  modal('模板工坊',`<div class="foxWorkshopBar"><b>我的模板 · ${mine.length}</b>${btn('new-fox','新建模板','Plus','btn primary')}</div>
+   ${mine.length?'<div class="foxBooks"></div>':'<p class="hint6">新建一张模板，写下可复用的正文，再为它选择封面。</p>'}`,true)
+  $('[data-act=new-fox]',pop).onclick=()=>newCard()
+  const list=$('.foxBooks',pop)
+  for(const c of mine){
+   const b=make('button');b.type='button';b.className='foxBook'
+   b.innerHTML=foxStudio.template(c)
+   b.append(make('strong',c.title));b.onclick=()=>detail(c);list.append(b)
+  }
+ }
+ function newCard(suggested='',seed={}){
+  const fox=foxOn()
+  let cover=seed.cover
+  const current=seed.category||suggested||'办公分析'
+  const categoryList=sceneOptions(current)
+  modal('新建模板',`<label class="fbox">标题<input id="nTitle" maxlength="32" value="${esc(seed.title||'')}" placeholder="给模板起个名字"></label>
+   <div class="minerow"><label class="fbox">场景<select id="nCat"><option value="__new__">＋ 新建场景</option>${options(categoryList,current)}</select></label>
+   ${fox?'<div class="fbox">卡牌封面<button type="button" id="nCover" class="btn"></button></div>':`<label class="fbox">插画<select id="nArt">${options(artNames,artNames[sceneTheme(current).art??0])}</select></label>`}</div>
+   <label class="fbox" id="nSceneField" hidden>场景名称<input id="nScene" maxlength="24" placeholder="例如，门店培训" autocomplete="off"></label>
+   <label class="fbox">正文<textarea id="nBody" rows="6" placeholder="写下正文，用 {{变量名}} 标记每次要填写的地方。">${esc(seed.body||'')}</textarea></label>
+   <p class="hint6">用 {{变量名}} 标记填空，同名位置只需填一次。保存后也能在「词库 → 我的」中编辑。</p>
+   <div class="poprow">${btn('close','取消')}${btn('n-save','保存模板','Check','btn primary')}</div>`)
+  const save=$('[data-act=n-save]',pop)
+  const sceneName=()=>$('#nCat').value==='__new__'?$('#nScene').value.trim():$('#nCat').value
+  if(fox){
+   const seq=9+personalCards().length
+   const info=()=>({title:$('#nTitle').value.trim()||'我的新模板',category:sceneName()||'场景模板',seq,cover})
+   const show=()=>{$('#nCover').innerHTML='<span class="foxThumb">'+foxStudio.template(info())+'</span>'+(cover?'更换封面':'设计封面')}
+   show()
+   $('#nCover').onclick=()=>foxStudio.edit(info(),chosen=>{cover=chosen;show()})
+   for(const sel of ['#nTitle','#nCat','#nScene'])$(sel).addEventListener('change',show)
+  }
+  $('#nCat').onchange=()=>{
+   const add=$('#nCat').value==='__new__'
+   $('#nSceneField').hidden=!add
+   if(add)$('#nScene').focus()
+  }
+  save.onclick=async()=>{
+   const title=$('#nTitle').value.trim(),body=$('#nBody').value.trim()
+   let category=$('#nCat').value
+   if(category==='__new__'){
+    const raw=$('#nScene').value.trim().replace(/\s+/g,' ')
+    if(!raw||['__new__','全部场景','全部分类','未分类'].includes(raw)){$('#nScene').focus();return say('请填写有效的场景名称')}
+    category=distinctScene(canonCategory(raw))
+   }
+   if(!title||!body)return say('请填写标题和正文')
+   if(/[{}]{2}/.test(body.replace(token6,(raw,name)=>name.trim()?'':raw)))return say('请检查双花括号和变量名')
+   if(cards().some(x=>x.body===body&&x.title===title&&x.category===category))return say('这个场景已保存过相同模板')
+   save.disabled=true
+   try{
+    const c=await storeBook({title,category,body,art:fox?sceneTheme(category).art:$('#nArt').selectedIndex,personal:true,cover},false)
+    if(save.isConnected){
+     if(fox&&foxOn())workshop()
+     else{pop.close();spread.created(c)}
+    }
+    toast('已保存到「我的模板」')
+   }catch{save.disabled=false;say('保存失败，正文仍在这里，请检查数据位置后重试。')}
+  }
+ }
+ function refreshQuick(){
+  const select=document.getElementById('quickTemplate')
+  select.querySelectorAll('optgroup[data-scenes]').forEach(g=>g.remove())
+  const items=cards()
+  for(const category of sceneOptions()){
+   const list=items.filter(t=>t.category===category)
+   if(!list.length)continue
+   const group=document.createElement('optgroup');group.label='场景 · '+category;group.dataset.scenes=''
+   for(const c of list)group.append(new Option(c.title,'scn:'+c.id))
+   select.append(group)
+  }
+ }
+ function quick(id){
+  const c=cards().find(t=>'scn:'+t.id===id)
+  if(c)detail(c)
+ }
+ function fillAction(use){
+  const first=$$('[data-slot]',pop).find(t=>!t.value.trim())
+  if(first){first.focus();return say('请先填完空白项')}
+  const text=draftDetail,old=owned(activeDetail)
+  if(!use){
+   const input=$('#readBody')
+   navigator.clipboard?.writeText? navigator.clipboard.writeText(text).then(done,fallback):fallback()
+   function done(){if(old)hub.used(old);say('已复制完整提示词')}
+   function fallback(){
+    if(!input?.isConnected)return
+    const selection=window.getSelection(),range=document.createRange()
+    range.selectNodeContents(input);selection.removeAllRanges();selection.addRange(range)
+    try{if(document.execCommand('copy'))return done()}catch{}
+    say('已选中正文，请手动复制')
+   }
+   return
+  }
+  if(aiActive('generator'))return say('生成任务进行中，请稍后带入')
+  const put=()=>{
+   pop.close()
+   openGenerator()
+   if(directMode)openGuide()
+   if(state?.phase)showStage(0)
+   const idea=document.getElementById('idea')
+   idea.value=[idea.value.trimEnd(),text].filter(Boolean).join('\n\n')
+   idea.dispatchEvent(new Event('input',{bubbles:true}))
+   if(old)hub.used(old)
+   idea.focus()
+  }
+  if(directMode||state?.phase||document.getElementById('idea').value.trim())confirmChange('把填好的模板追加到「一句话描述」？原有输入和资料会保留。',put)
+  else put()
+ }
+ function classic(){classicMode=true;reconcile()}
+ function reconcile(){
+  const show=listing&&deckOn()&&!classicMode
+  if(pop.open)pop.close()
+  if(listing)host.hidden=show
+  main.hidden=!show
+  classicBack.hidden=!listing||!deckOn()||!classicMode
+  document.documentElement.classList.toggle('scene-reading',show)
+  if(show)spread.render()
+  else{spread.reset();main.replaceChildren()}
+  refreshQuick()
+ }
+ function route(page,sampleIndex){
+  listing=page==='templates'&&sampleIndex<0
+  if(page!=='templates')classicMode=false
+  reconcile()
+ }
+ function respond(e){
+  const el=e.target.closest('[data-act]')
+  if(!el||el.disabled)return
+  const k=el.dataset.act
+  if(k==='close')pop.close()
+  else if(k==='d-fav')favorite(activeDetail)
+  else if(k==='d-copy'||k==='d-use')fillAction(k==='d-use')
+  else if(k.startsWith('sp-'))spread.action(k,el)
+ }
+ main.addEventListener('click',respond)
+ pop.addEventListener('click',respond)
+ pop.addEventListener('click',e=>{
+  if(e.target===pop){const r=pop.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)pop.close()}
+ })
+ pop.addEventListener('keydown',e=>e.stopPropagation())
+ pop.addEventListener('close',()=>{if(!pop.open)pop.replaceChildren()})
+ main.addEventListener('keydown',e=>{if(!e.isComposing&&!e.target.closest('input,select,textarea'))spread.keys(e)})
+ new MutationObserver(()=>{classicMode=false;reconcile()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-skin']})
+ function libraryCover(button,t,i){
+  if(!deckOn()||t.kind&&t.kind!=='prompt')return
+  const wrap=make('span',null,'s5Artwork')
+  wrap.innerHTML=face(isBook(t)?asBook(t):{title:t.title,category:t.category||'提示词',art:i%8,cardKind:'prompt'})
+  button.prepend(wrap)
+ }
+ return {route,quick,libraryCover,newCard,sameOriginal,workshop}
+})()
+
+
 function phraseCard(t,terms,hit){
  const box=make('article',null,'card phrase tone-'+(t.builtin?t.tone:t.kind==='link'?'teal':t.kind==='note'?'amber':'blue'));
  const header=make('div',null,'phraseHead'),sym=make('span',null,'phraseIcon');
@@ -1560,12 +5320,14 @@ function phraseCard(t,terms,hit){
  header.append(sym,h);
 
  {
+   if(hub.isPublic(t))header.append(hub.saveButton(t));
+   else{header.append(hub.star(t));
    const pin=btn(t.pinned?'已置顶':'置顶',()=>{t.pinned=!t.pinned;commit([['phrases',t]]);renderLibrary()},'pin');
-   pin.setAttribute('aria-pressed',String(!!t.pinned));header.append(pin);
+   pin.setAttribute('aria-pressed',String(!!t.pinned));header.append(pin);}
  }
  const text=make('p'),raw=t.text||t.url||'';
  const snippet=libSnippet(raw,terms);
- putMarks(text,snippet,terms);text.onclick=()=>inspectPhrase(t);text.title='查看全文';
+ fillLibrary.snippet(text,t,snippet,terms);text.onclick=()=>inspectPhrase(t);text.title='查看全文';
  const meta=make('div',null,'libMeta');
  const chip=(v,action,css,prefix='')=>{const b=btn('',action,css);putMarks(b,prefix+v,terms);b.title=prefix+v;meta.append(b)};
  chip(libCategory(t),()=>chooseLibCategory(libCategory(t)),'libCategory');
@@ -1576,36 +5338,38 @@ function phraseCard(t,terms,hit){
  box.append(text);
  if(t.url&&t.text){const link=make('div',null,'libUrl');putMarks(link,t.url,terms);box.append(link)}
  if(snippet!==raw)box.append(btn('查看全文',()=>inspectPhrase(t),'accent libMore'));
- box.append(meta);
+ hub.label(t,meta);box.append(meta);
  const actions=make('div',null,'phraseFoot');
- if(!t.builtin){
+ if(!t.builtin&&!hub.isPublic(t)){
    actions.append(btn('编辑',()=>editPhrase(t)),btn('删除',()=>confirmChange('删除收藏「'+t.title+'」？',()=>{
      phrases.splice(phrases.indexOf(t),1);commit([['phrases',t.id]]);changeLibrary();toast('已删除收藏');
    })));
  }
  if(t.url){
-   const a=make('a','打开链接');a.href=parseSourceUrl(t.url,true)?.url||'#';a.target='_blank';a.rel='noopener noreferrer';actions.append(a);
+   const a=make('a','打开链接');a.href=parseSourceUrl(t.url,true)?.url||'#';a.target='_blank';a.rel='noopener noreferrer';a.addEventListener('click',()=>hub.used(t));actions.append(a);
  }
- actions.append(btn('用作资料',()=>useLibraryItem(t)));
+ actions.append(btn('用作资料',()=>useLibraryItem(t),'useMaterial'));
  const copy=btn('',async()=>{
     if(await copyText(t.url||t.text)){
+      hub.used(t);
       copy.querySelector('span').textContent='已复制';
       setTimeout(()=>copy.querySelector('span').textContent=t.url?'复制链接':'复制',1600);
     }
  },'copyPhrase');
  copy.innerHTML=icon('Copy')+'<span>'+(t.url?'复制链接':'复制')+'</span>';
  copy.setAttribute('aria-label','复制 '+t.title);actions.append(copy);
- box.append(actions);return box;
+ box.append(actions);fillLibrary.card(t,box,copy);return box;
 }
 function renderLibrary(){
  libNav();
  const query=val('libSearch'),terms=libTerms(query),scope=libScope(),order=$('libOrder').value;
  if(libAI&&(libAI.query!==query||libAI.scope.length!==scope.length||scope.some((t,i)=>libAI.scope[i]!==t)))libAI=null;
- const rows=scope.filter(t=>!libSelect||!t.builtin).map(t=>{
+ const rows=scope.filter(t=>!libSelect||!t.builtin&&!hub.isPublic(t)).map(t=>{
    const hit=libAI?.matches.get(t);
    return {t,hit,rank:libAI?hit?.score||0:keywordRank(t,terms)};
  }).filter(o=>o.rank>0);
  rows.sort((a,b)=>{
+   if(libTab==='recent'&&order==='rank')return hub.when(b.t)-hub.when(a.t);
    if(order==='name')return a.t.title.localeCompare(b.t.title,'zh-CN');
    if(order==='rank'){
      const delta=b.rank-a.rank||Number(!!b.t.pinned)-Number(!!a.t.pinned);
@@ -1616,19 +5380,21 @@ function renderLibrary(){
  const n=rows.length,pages=Math.ceil(n/libPageSize);
  libPage=Math.max(0,Math.min(pages-1,libPage));
  const displayed=rows.slice(libPage*libPageSize,(libPage+1)*libPageSize);
- $('libGrid').replaceChildren(...displayed.map(r=>phraseCard(r.t,terms,r.hit)));
+ fillLibrary.render(displayed,terms,rows);
  const filtered=!!(libCat||libTab!=='all'||$('libTag').value||$('libFilter').value||$('libType').value);
  $('libCount').textContent=libSelect?'可整理 '+n+' 条个人收藏':(libAI?'语义匹配 ':query?'关键词匹配 ':'共 ')+n+' 条'+(query?' / '+scope.length+' 条':'');
  $('clearLib').hidden=!filtered&&!query;
- $('libOrder').options[0].text=query?'相关性优先':'置顶优先';
- $('libPager').hidden=pages<2;$('libPager').querySelector('span').textContent=(libPage+1)+' / '+pages;
+ $('libOrder').options[0].text=libTab==='recent'?'最近使用优先':hub.publicView()&&!query?'推荐顺序':query?'相关性优先':'置顶优先';
+ $('libPager').hidden=pages<2||fillLibrary.mode()==='deck';$('libPager').querySelector('span').textContent=(libPage+1)+' / '+pages;
  $('libPrev').disabled=libPage===0;$('libNext').disabled=libPage+1>=pages;
  $('semanticNote').hidden=!libAI;
  $('semanticNote').querySelector('span').textContent=libAI?libAI.model+' · 按含义检索了 '+scope.length+' 条':'';
  $('noPhrases').hidden=n>0;
- $('noPhrases').querySelector('p').textContent=!scope.length?'当前分类或筛选范围内没有内容，试试查看全部。':libAI?'AI 没有找到语义相关的收藏，试试换一种说法。':'可用空格分开关键词，或试试 AI 语义搜索。';
- $('bulkLib').hidden=!rows.some(r=>!r.t.builtin)||!!libSelect;
+ $('noPhrases').querySelector('h2').textContent=libTab==='recent'&&!query&&!scope.length?'还没有使用记录':'没有找到匹配的内容';
+ $('noPhrases').querySelector('p').textContent=libTab==='recent'&&!query&&!scope.length?'复制、打开链接或用作资料后，就能在这里找到。':!scope.length?'当前分类或筛选范围内没有内容，试试查看全部。':libAI?'AI 没有找到语义相关的收藏，试试换一种说法。':'可用空格分开关键词，或试试 AI 语义搜索。';
+ $('bulkLib').hidden=!rows.some(r=>!r.t.builtin&&!hub.isPublic(r.t))||!!libSelect;
  $('bulkBar').hidden=!libSelect;
+ hub.empty(n,!!query||filtered);
  if(libSelect){
    const current=displayed.map(r=>r.t);
    const all=current.every(t=>libSelect.has(t));
@@ -1638,9 +5404,8 @@ function renderLibrary(){
  }
 }
 for(const b of $('libraryTabs').children)b.onclick=()=>{
- if(b.dataset.tab==='built'){toast(protectedMessage);return}
  libTab=b.dataset.tab;
- if(libTab==='built'){for(const id of ['libFilter','libTag','libType'])$(id).value='';libCat=''}
+ if(libTab==='recent')$('libOrder').value='rank';
  if(libTab==='all')for(const id of ['libFilter','libTag','libType'])$(id).value='';
  if(libTab==='all')libCat='';
  changeLibrary();
@@ -1648,7 +5413,7 @@ for(const b of $('libraryTabs').children)b.onclick=()=>{
 $('libCatMobile').onchange=e=>chooseLibCategory(e.target.value);
 $('libSearch').oninput=()=>changeLibrary();
 for(const id of ['libType','libTag','libFilter'])$(id).onchange=e=>{
- if(libTab==='built'&&e.target.value)libTab='all';changeLibrary();
+ changeLibrary();
 };
 $('libOrder').onchange=()=>{libPage=0;renderLibrary()};
 $('libPrev').onclick=$('libNext').onclick=e=>{libPage+=e.currentTarget.id==='libPrev'?-1:1;renderLibrary();$('libraryPage').scrollIntoView({block:'start'})};
@@ -1711,7 +5476,9 @@ function checkCatalog(d){
   !d.groups.every(g=>typeof g?.name==='string'&&g.name===g.name.trim()&&g.name.length<=40&&!['全部分类','未分类'].includes(g.name)&&validTags(g.tags))||
   new Set(d.groups.map(g=>searchKey(g.name))).size!==d.groups.length||
   !Array.isArray(d.samples)||d.samples.length!==builtins.length||!d.samples.every(s=>typeof s?.category==='string'&&validTags(s.tags)&&d.groups.some(g=>g.name===s.category&&s.tags.every(t=>g.tags.includes(t)))))throw Error('invalid catalog');
- return {id:'library',groups:d.groups.map(({name,tags})=>({name,tags})),samples:d.samples.map(({category,tags})=>({category,tags}))};
+ const recent=d.communityRecent;
+ if(recent!==undefined&&(!recent||Array.isArray(recent)||typeof recent!=='object'||Object.entries(recent).some(([k,t])=>!/^[a-z][a-z0-9-]{0,62}$/.test(k)||!Number.isSafeInteger(t)||t<=0)))throw Error('invalid activity');
+ return {id:'library',...(recent?{communityRecent:{...recent}}:{}),groups:d.groups.map(({name,tags})=>({name,tags})),samples:d.samples.map(({category,tags})=>({category,tags}))};
 }
 function restoreCatalog(data,items){
  let next=catalog;
@@ -1723,23 +5490,20 @@ function restoreCatalog(data,items){
  next=includeTopics(next,items);
  return JSON.stringify(next)===JSON.stringify(catalog)?null:next;
 }
-async function saveLibraryChanges(items,next=includeTopics(catalog,items)){
+async function saveLibraryChanges(items,next=includeTopics(catalog,items),onStored){
  if(!db)throw Error('storage');
  const rows=items.map(t=>['phrases',t]);
  if(JSON.stringify(next)!==JSON.stringify(catalog))rows.push(['catalog',next]);
  if(!rows.length)return;
- if(sessionMode){
-   const pending=saves.then(()=>sessionFetch('workspace',JSON.stringify(rows)));
-   saves=pending.catch(()=>{});await pending;
- }else await new Promise((resolve,reject)=>{
-   const tx=db.transaction([...new Set(rows.map(([k])=>k))],'readwrite');
-   tx.oncomplete=resolve;tx.onabort=tx.onerror=reject;
-   for(const [k,t] of rows)tx.objectStore(k).put(t);
- });
+ if(onStored){
+   if(!await vault.commit(rows,()=>{applyCatalog(next);onStored()}))throw Error('storage');
+   return;
+ }
+ if(!await commit(rows))throw Error('storage');
  applyCatalog(next);
 }
 function catalogCount(name){
- return libAll().filter(t=>sameLabel(t.category||'',name)).length;
+ return phrases.filter(t=>sameLabel(t.category||'',name)).length;
 }
 function catalogSummary(){
  return catalogNames().length+' 个分类 · '+catalogTags().length+' 个标签';
@@ -1911,6 +5675,7 @@ function collectResult(entry){
 }
 function editPhrase(original=null,preset=null){
  const edit=original&&!original.builtin,src=preset||original||{};
+ const originalFiles=[...(src.attachments||[])];
  const outer=panel(edit?'编辑收藏':original||preset?'存入提示词库':'新建收藏');
  const body=make('div',null,'phraseEditor');outer.append(body);
  const types=make('div',null,'libKinds'),typeButtons=[];
@@ -1922,7 +5687,17 @@ function editPhrase(original=null,preset=null){
  const upload=make('input');upload.type='file';upload.id='libFile';upload.hidden=true;upload.accept=$('files').accept;
  const fileInfo=make('div',null,'libImport');
  const pick=btn('从文档提取文字',()=>upload.click(),'accent');
- fileInfo.append(pick,upload,make('small','支持 PDF、Word、Excel、TXT 等，仅保存提取的文字。'));body.append(fileInfo);
+ fileInfo.append(pick,upload,make('small','支持 PDF、Word、Excel、TXT 等，原件随收藏一起保存。'));body.append(fileInfo);
+ const originals=make('div');body.append(originals);
+ function showOriginals(){
+  originals.replaceChildren();
+  originalFiles.forEach((f,i)=>{
+   const row=make('div',null,'diskRow');
+   const remove=btn('移除原件',()=>{originalFiles.splice(i,1);showOriginals()},'accent');
+   row.append(make('span',f.name+' · '+fileSize(f.bytes)),remove);originals.append(row);
+  });
+ }
+ showOriginals();
  const fields=make('div',null,'libPair'),left=make('div'),right=make('div');
  fields.append(left,right);body.append(fields);
  const cat=categoryInput(left,src.category||(libCat==='未分类'?'':libCat));
@@ -1931,12 +5706,13 @@ function editPhrase(original=null,preset=null){
  const pin=make('input');pin.type='checkbox';pin.id='libPin';pin.checked=!!src.pinned;
  const pinLine=make('label',null,'libPinLine');pinLine.append(pin,make('span','置顶这条收藏'));
  const error=make('p','','error');error.setAttribute('role','alert');body.append(pinLine,error);
+ const fillTools=fillLibrary.editor(text);
  const typeText={prompt:['提示词正文 *','填写常用指令，复制时保留原文和换行。','保存提示词'],note:['资料正文 *','粘贴话术、规则或素材，也可从文档提取。','保存资料'],link:['说明或摘录（选填）','记录这个链接的用途和重点，方便以后搜索。','保存链接']};
  const applyKind=k=>{
    if(kind!==k)recommendation?.reset();kind=k;error.textContent='';
    for(const b of typeButtons)b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
    url.hidden=url.previousElementSibling.hidden=kind!=='link';
-   fileInfo.hidden=kind==='link';text.previousElementSibling.textContent=typeText[k][0];text.placeholder=typeText[k][1];recommendation?.refresh();
+   fillTools.hidden=kind!=='prompt';fileInfo.hidden=kind==='link';text.previousElementSibling.textContent=typeText[k][0];text.placeholder=typeText[k][1];recommendation?.refresh();
  };
  for(const [k,name] of Object.entries(libraryTypes)){
    const b=btn(name,()=>applyKind(k));b.dataset.kind=k;types.append(b);typeButtons.push(b);
@@ -1960,18 +5736,18 @@ function editPhrase(original=null,preset=null){
    if(other&&duplicate!==other.id){
      error.textContent='已收藏相同内容「'+other.title+'」。再次点击保存可保留两份。';duplicate=other.id;return;
    }
-   const item={id:edit?original.id:uid(),title:title.value.trim()||[...(parsed?.host||text.value.trim().split('\n')[0])].slice(0,32).join(''),
+   const item={...(edit&&kind==='prompt'&&original.sceneCard?{sceneCard:original.sceneCard}:{}),...(edit&&original.favorite===false?{favorite:false}:{}),...(edit&&original.lastUsedAt?{lastUsedAt:original.lastUsedAt}:{}),...(edit&&original.communityId?{communityId:original.communityId,communityVersion:original.communityVersion}:{}),...(originalFiles.length||src.attachments?{attachments:originalFiles}:{}),id:edit?original.id:uid(),title:title.value.trim()||[...(parsed?.host||text.value.trim().split('\n')[0])].slice(0,32).join(''),
      text:text.value,url:parsed?.url||'',kind,category:canonCategory(cat.value),tags:labels,project:project.value,pinned:pin.checked,created:Date.now()};
    busy=true;recommendation.setBusy(true);
    try{await saveLibraryChanges([item])}catch{busy=false;recommendation.setBusy(false);error.textContent='未能保存，请检查本机存储或客户端连接。正文仍在此处，可复制备份。';return}
    if(edit)Object.assign(original,item);else phrases.unshift(item);
    if(body.isConnected)closePanel();
    if(!$('libraryPage').hidden){
-     resetLibrary();libTab='own';renderLibrary();
+     if(hub.publicView()){location.hash='/library';renderPage()}resetLibrary();libTab=item.favorite===false?'all':'own';renderLibrary();
      const saved=edit?original:item;
      const ranked=libScope().sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.created-a.created);
-     libPage=Math.floor(ranked.indexOf(saved)/libPageSize);renderLibrary();
-     const el=$('libGrid').children[ranked.indexOf(saved)%libPageSize];
+     libPage=Math.floor(ranked.indexOf(saved)/libPageSize);fillLibrary.select(saved);renderLibrary();
+     const el=fillLibrary.mode()!=='cards'?$('libGrid').querySelector('.readPaper,.fanCurrent'):$('libGrid').children[ranked.indexOf(saved)%libPageSize];
      el?.scrollIntoView({block:'nearest'});el?.classList.add('justSaved');
    }else changeLibrary();
    toast('已存入提示词库 · '+libCategory(item));
@@ -1985,6 +5761,7 @@ function editPhrase(original=null,preset=null){
    try{
      const s=await readSource(file);
      if(!body.isConnected)return;
+     originalFiles.push({name:file.name,file,bytes:file.size,modified:file.lastModified});showOriginals();
      text.value=[text.value,s].filter(Boolean).join('\n\n');
      text.dispatchEvent(new Event('input'));
      if(!title.value.trim())title.value=file.name.slice(0,80);
@@ -1995,15 +5772,16 @@ function editPhrase(original=null,preset=null){
  applyKind(kind);(kind==='link'?url:text).focus({preventScroll:true});
 }
 function inspectPhrase(t){
- const body=panel(t.title);
+ const body=panel(t.title);vault.attachButtons(body,t.attachments);
  body.append(make('p',[libraryTypes[libKind(t)],libCategory(t),...libTags(t).map(x=>'#'+x),libProject(t)].filter(Boolean).join(' · '),'infoLine'));
  const full=make('div',null,'libFull');putMarks(full,libText(t),libTerms(val('libSearch')));body.append(full);
- const bar=make('div',null,'dialogBar');bar.append(btn(t.builtin?'收藏':'编辑',()=>editPhrase(t),'outlined'),btn('用作资料',()=>{closePanel();useLibraryItem(t)},'outlined'),btn('复制全部',()=>copyText(libText(t)),'outlined blue'));body.append(bar);
+ const bar=make('div',null,'dialogBar');bar.append(hub.isPublic(t)?hub.saveButton(t):btn(t.builtin?'收藏':'编辑',()=>editPhrase(t),'outlined'),btn('用作资料',()=>{closePanel();useLibraryItem(t)},'outlined'),btn('复制全部',async()=>{if(await copyText(libText(t)))hub.used(t)},'outlined blue'));fillLibrary.inspect(t,bar);body.append(bar);
 }
-function useLibraryItem(t){
+function useLibraryItem(t,material=libText(t)){
  const append=()=>{
+   hub.used(t);
    const ref=$('reference');
-   ref.value=[ref.value.trimEnd(),'【'+t.title+'】\n'+libText(t)].filter(Boolean).join('\n\n');
+   ref.value=[ref.value.trimEnd(),'【'+t.title+'】\n'+material].filter(Boolean).join('\n\n');
    markDirty();
    if(state){state.formStamp=null;state.invalid=true;state.changed=true}
    if(paused)paused.invalid=true;
@@ -2325,8 +6103,9 @@ function buddyChoose(){
   d.setAttribute('aria-labelledby','wbTitle');
   const title=make('h2','自动保存新提示词到历史记录？');title.id='wbTitle';
   d.append(make('small','SUSU5　/　'+studioAgentName()),title,
-    make('p','为这个客户端选择一次。以后可在「同步管理」更改。'));
+    make('p','为这个客户端选择一次。以后可在「同步」更改。'));
   const issue=make('p','','error');
+  const setup=studioFlow.setup(d);
   for(const [mode,label] of Object.entries(choiceLabels)){
     if(mode==='test'&&studioClient!=='workbuddy')continue;
     const option=make('button');option.type='button';option.dataset.choice=mode;
@@ -2339,12 +6118,12 @@ function buddyChoose(){
       d.inert=true;
       try{
         await sessionFetch('history-choice',JSON.stringify({mode,previous:buddy.rev}));
-        location.reload();
+        setup(mode);location.reload();
       }catch{d.inert=false;issue.textContent='未能记住选择。请刷新页面，检查是否已在其他窗口更改设置。'}
     };
     d.append(option);
   }
-  d.append(make('p','保存提示词、需求卡、回答和资料文字，不保存附件原件，也不导入旧聊天。'),issue);
+  d.append(make('p','正式保存时，附件原件将一起保存在所选文件夹。仅本次会话的内容不会归档。'),issue);
   if(buddy.mode)d.append(btn('取消',()=>d.close(),'quiet'));
   else d.oncancel=e=>e.preventDefault();
   d.onclose=()=>d.remove();document.body.append(d);d.showModal();
@@ -2398,14 +6177,14 @@ const sessionFetch=async()=>{throw new Error('本网页未连接本机服务。'
 const callModel=sessionFetch,askSession=sessionFetch;
 let selectedClient='codex';
 function showModelSettings(){
- const root=panel('模型设置');
+ const root=panel('设置');vault.tabs(root,false);
  root.classList.add('webSetup');
  const top=make('div',null,'webIntro');
- top.append(make('strong','未连接 AI 模型'),make('p','当前网页可以编辑需求、选模板、整理提示词库和查看浏览器历史。生成、优化和跨客户端同步需要在本机工作台使用。'));
+ top.append(make('strong','未连接 AI 模型'),make('p','当前网页可以编辑需求、选模板、整理提示词库和查看网页历史。生成、优化和跨客户端同步需要在本机工作台使用。'));
  root.append(top);
  const tabs=make('div',null,'webTabs');
  const area=make('section',null,'webSteps');
- const installTab=btn('连接客户端',()=>switchTab(false)),apiTab=btn('配置 API',()=>switchTab(true));
+ const installTab=btn('连接客户端',()=>switchTab(false)),apiTab=btn('在本机配置 API',()=>switchTab(true));
  tabs.append(installTab,apiTab);
  root.append(tabs,area);
  function switchTab(api){
@@ -2417,25 +6196,14 @@ function showModelSettings(){
     btn('查看客户端连接方式',()=>switchTab(false),'outlined blue'));
    return
   }
-  const field=make('label','使用的客户端','webClient'),select=make('select');
-  select.id='agentSelect';
-  for(const [id,[name]] of Object.entries(studioAgents))select.add(new Option(name,id));
-  select.value=selectedClient;field.append(select);
-  const details=make('div',null,'webInstall');
-  area.append(field,details);
-  const update=()=>{
-   selectedClient=select.value;
-   const [name,where]=studioAgents[selectedClient];
-   details.replaceChildren();
-   const go=make('div',null,'webBar');
-   const launch='请使用 susu5-ai-prompt-generator 打开完整的 SUSU5 提示词工作台，自动识别当前客户端并连接我自己的可用模型。按技能说明持续处理网页请求，断开连接后停止，保留原有设置和历史记录。';
-   go.append(btn('复制启动指令',()=>copyText(launch,'已复制，请在客户端本机对话中发送'),'go'));
-   details.append(make('h3','已安装技能？在 '+name+' 中启动'),make('p','将下方指令发到'+where+'。客户端会在本机打开已连接的工作台。'),go);
-   details.append(make('p','安装包暂未开放下载。此指令仅适用于已安装技能的客户端。','webAccess'));
-   details.append(make('p','网页与本机工作台分开保存。草稿、附件和浏览器历史不会自动转移，切换前请复制或导出需要的内容。','webFoot'))
-  };
-  select.onchange=update;update()
+  const launch="请在当前本机客户端打开 SUSU5 提示词工作台并连接可用模型。已有 susu5-ai-prompt-generator 技能就直接启动，不覆盖。未安装时先确认 Node.js 18+，仅从 https://susu5.cn/downloads/SUSU5-Connect.cjs 下载到新临时目录，禁止跟随重定向，核对文件 SHA-256 为 1f0affafd6333fb0d64288bd46ddec5459329f56460060e7e70be4af867e3031，匹配后在该目录运行 node SUSU5-Connect.cjs --connect ，让安装器识别客户端并打开一次。若返回 current 模式，请按已安装技能的会话协议继续连接。下载或校验失败请停止并提示我从 https://susu5.cn/downloads/ 手动安装。首次由我选择数据目录、保存和同步权限，保留现有历史和设置。";
+  const go=make('div',null,'webBar');
+  const download=make('a','手动安装','outlined blue');download.href='../downloads/index.html';download.id='studioDownloads';download.target='_blank';download.rel='noopener';
+  if(launch)go.append(btn('复制连接指令',()=>copyText(launch,'已复制，请在客户端本机对话中发送'),'go'));go.append(download);
+  area.append(make('h3','在客户端使用 AI'),make('p','复制指令，发送到本机 AI 客户端。首次使用会校验并安装技能，已安装会直接打开。'),go,
+    make('p','网页和客户端独立保存，可通过「设置 → 数据与备份」转移资料。','webFoot'));
  }
+
  switchTab(false);
  $('panel').addEventListener('close',()=>root.classList.remove('webSetup'),{once:true});
 }
@@ -2473,6 +6241,7 @@ const defaults=()=>({platform:'ChatGPT',length:'3000',detail:'normal'});
 const emptyAnswer=()=>({selected:[],free:'',unsure:false});
 let state=null,directMode=false,paused=null,seed={},savedSettings=defaults();
 function showStage(index){
+ window.susuDraftChanged?.();
  if(state)state.phase=index;
  $('start').hidden=directMode;$('direct').hidden=!directMode;
  const pages=[directMode?'direct':'start',...stages.slice(1)];
@@ -2505,6 +6274,7 @@ function showStage(index){
  if(!$('generatorPage').hidden)document.title='提示词生成 · SUSU5 Prompt Studio';
 }
 function reset(){
+ window.susuDraftChanged?.();
  window.susuView?.reset();
  clearAI('generator');
  resetDirect();currentEntry=null;if(historySetup)buddyReset();syncSaveMatter('');restored=false;dirty=false;setTemplate('');revisionBanner(null);handoffStatus('');state=null;uploads=[];$('idea').value='';$('resources').hidden=true;$('attach').setAttribute('aria-expanded','false');showFiles();showStage(0);
@@ -2856,7 +6626,7 @@ $('generatorPage').addEventListener('click',e=>{
 $('generatorPage').addEventListener('change',e=>{
  if(e.target.matches('#project,#saveMatter,#includeSimulation')&&state?.phase===2)clearAI('generator');
 });
-const aiNav={generator:'home',optimize:'optimizeNav',library:'library',sync:'syncNav'};
+const aiNav={generator:'home',optimize:'home',library:'library',sync:'syncNav'};
 const aiActive=scope=>!!aiTasks.get(scope)?.running;
 let aiNoticeTimer;
 function recordTiming(t,status){
@@ -2888,10 +6658,15 @@ function timingPanel(body){
 }
 function refreshAIUpdates(page){
  if(page)aiUpdates.delete(page);
+ const markers=new Map(),priority={busy:1,ready:2,error:3};
  for(const [key,id] of Object.entries(aiNav)){
-   const el=$(id);
    const flag=aiUpdates.get(key)?.flag||(aiActive(key)&&$(key+'Page').hidden?'busy':'');
-   if(flag)el.dataset.update=flag;else delete el.dataset.update;
+   if(flag&&(!markers.has(id)||priority[flag]>priority[markers.get(id).flag]))markers.set(id,{key,flag});
+ }
+ for(const id of new Set(Object.values(aiNav))){
+   const el=$(id),mark=markers.get(id);
+   if(mark)el.dataset.update=mark.flag;else delete el.dataset.update;
+   if(id==='home')el.setAttribute('href',mark?.key==='optimize'?'#/optimize':'#/generator');
  }
  const n=$('aiNotice');
  if(page&&n.dataset.page===page)n.hidden=true;
@@ -2957,9 +6732,10 @@ function requireModel(m){
  const bar=make('div',null,'dialogBar');
  const settings=btn('模型设置',showModelSettings,'outlined blue');
  settings.id='connectModel';
- body.append(make('p','原有输入已保留。请通过模型设置打开本机工作台，按需复制你的内容。'));
+ body.append(make('p','在设置中复制连接指令，发给本机客户端。可下载本次需求和附件，在新工作台的「草稿」中导入。'));
   const input=$('optimizePage').hidden?$('idea'):$('opInput');
   if(input?.value.trim()&&(!$('generatorPage').hidden||!$('optimizePage').hidden))bar.append(btn('复制原话',()=>copyText(input.value.trim(),'已复制原话'),'outlined'));
+  if(studioFlow.filled())bar.append(btn('带上本次需求',studioFlow.share,'outlined'));
   bar.append(settings);body.append(bar);settings.focus();
  return false;
 }
@@ -3002,6 +6778,7 @@ async function runAI(model,job,retry,{scope='generator',anchor,current=()=>true,
    valid();finish('完成');
    last={stage,via:model.via,start:performance.now()};
    task.stage=stage;task.title.textContent=title+'…';
+   studioFlow.watch(task,last);
    if(stage!=='audit'){task.preview.hidden=true;task.preview.textContent=''}
    else if(!task.preview.hidden)task.preview.setAttribute('aria-label','审核中的草稿');
    const send=async()=>{
@@ -3393,7 +7170,7 @@ function review(move=true){
 // Additive record fields keep the v1 workspace and earlier portable backups usable.
 const extraFields={basis:'参考依据',must:'必须做到',avoid:'违禁与边界',missing:'信息不足时',output:'交付形式'};
 const lengthOptions=['100','500','1000','3000','6000','20000',''];
-function refreshSettings(){$('quickSettings').querySelector('span').textContent=settingsText()}
+function refreshSettings(){window.susuDraftChanged?.();$('quickSettings').querySelector('span').textContent=settingsText()}
 function cardData(){
  const c=state.card,kind=Object.keys(modes).find(k=>modes[k].title===$('workKind').value)||'auto';
  return {restatement:state.restatement||'',intake:state.intake||null,confirmation:state.confirmed||null,project:$('project').value||localProject,saveMatter:$('saveMatter').value,kind,templateKey,role:val('workRole'),limits:val('workExtra'),
@@ -3468,9 +7245,9 @@ function loadExample(i){
  bar.append(btn('取消',closePanel,'outlined'),btn('填入完整示例',fill,'outlined'),btn('仅套用设置',apply,'outlined blue'));body.append(bar);
 }
 $('quickTemplate').onchange=e=>{
- const i=examples.findIndex(x=>x[0]===e.target.value);
+ const chosenScene=e.target.value;const i=examples.findIndex(x=>x[0]===chosenScene);
  $('quickTemplate').value=templateKey;
- if(i>=0)loadExample(i);
+ if(i>=0)loadExample(i);else sceneDesk.quick(chosenScene);
 };
 $('workKind').addEventListener('change',()=>{if(modes[templateKey]?.title!==$('workKind').value)setTemplate('')});
 function handoffLabel(){
@@ -3674,7 +7451,7 @@ function sxOffline(){
  actions.append(btn('重新检查连接',()=>renderSync(),'outlined'),
    btn('复制打开指令',()=>copyText(command,'已复制，请粘贴到 Codex 发送'),'outlined blue'));
  panel.append(make('p','旧页面可能已过期。把下方指令发给 Codex，在新页面查看同步状态。'),
-   make('code',command),make('p','也可以双击「SUSU5_同步管理.cmd」或安装包中的「02_打开同步管理.cmd」。'),
+   make('code',command),make('p','也可在原客户端发送「用 SUSU5 打开同步管理」。'),
    actions);
  root.replaceChildren(panel);
 }
@@ -3759,7 +7536,8 @@ function sxPaint(state){
  if(document.documentElement.dataset.syncAgent){
   const b=btn('立即同步全部',sxAll,'outlined blue');b.id='sxAll';right.lastChild.classList.remove('blue');right.append(b);
  }
- bar.append(left,right);root.append(bar);
+   bar.append(left,right);root.append(bar);
+  studioFlow.syncSummary(root,state);
  const settings=make('details',null,'sxOptions'),period=make('select');
  period.setAttribute('aria-label','自动归档间隔');
  for(const h of [1,3,6,12,24])period.add(new Option(h===1?'每小时':'每 '+h+' 小时',h,false,h===state.hours));
@@ -3836,7 +7614,7 @@ async function renderSync(data={op:'status'},dialog){
  const root=$('sxMain');
  if(!sessionMode){
   const panel=sxBox('连接本机历史记录');
-  panel.append(make('p','网页记录保存在当前浏览器，与本机历史库各自独立。跨客户端同步需要在已接入同步服务的本机工作台中操作。'),btn('模型设置',showModelSettings,'outlined blue'),btn('查看浏览器历史',()=>location.hash='/history','outlined'));
+  panel.append(make('p','网页版与客户端分别保存记录。可通过备份包转移。跨客户端同步需要在已接入同步服务的本机工作台中操作。'),btn('模型设置',showModelSettings,'outlined blue'),btn('查看网页历史',()=>location.hash='/history','outlined'));
   root.replaceChildren(panel);return;
  }
  sxBusy=true;root.inert=true;
@@ -3875,13 +7653,13 @@ function opClip(text,limit){
  if(a.length<=limit)return s;
  return a.slice(0,Math.floor(limit*.7)).join('')+' … '+Array.from(s.slice(-limit)).slice(-Math.floor(limit*.3)).join('');
 }
-function opRecords(project,matter){
+function opRecords(project,matter,specificId){
  if(!project)return [];
  // Use both project links so an orphan or a moved record cannot cross a project boundary.
  const topics=new Map(projectMatters(project).filter(m=>!matter||m.id===matter).map(m=>[m.id,m]));
  const best=new Map();
  for(const e of historyList){
-   const m=topics.get(e.matter);
+   if(specificId&&e.id!==specificId)continue;const m=topics.get(e.matter);
    if(!m||projectOf(e)!==project||!nonempty(e.prompt?.text))continue;
    const prev=best.get(m.id);
    if(!prev||m.preferred===e.id||(m.preferred!==prev.id&&e.version>prev.version))best.set(m.id,e);
@@ -3915,7 +7693,7 @@ function opRank(raw){
  });
 }
 function opPacket(){
- return {raw:val('opInput'),project:opProject.value?opClean(projectName(opProject.value)):'',history:opRank(val('opInput'))};
+ return {raw:deskStudio.optRaw(),project:opProject.value?opClean(projectName(opProject.value)):'',history:deskStudio.reference()||opRank(val('opInput'))};
 }
 function opLabel(h){return h.title+' · V'+h.version+(h.preferred?'（常用）':'')}
 function opPreview(){
@@ -4108,18 +7886,20 @@ function renderPage(){
   const [name,kind]=location.hash.replace(/^#\/?/,'').split('/');
   const page=Object.hasOwn(titles,name)?name:'generator';
   const sampleIndex=page==='templates'?examples.findIndex(e=>e[0]===kind):-1;
-  const route=page+'/'+sampleIndex;
+  const route=page+'/'+(page==='library'&&kind==='community'?'community':sampleIndex);
   if(route===renderedRoute)return;
   const first=renderedRoute===null;
   renderedRoute=route;
   if($('panel').open)closePanel();
   if($('result')?.classList.contains('full'))expand(false);
   clearTimeout(notifyTimer);$('toast').hidden=true;
-  for(const [key,id] of Object.entries({generator:'home',optimize:'optimizeNav',templates:'templates',library:'library',history:'history',sync:'syncNav'})){
+  for(const [key,id] of Object.entries({generator:'home',optimize:null,templates:'templates',library:'library',history:'history',sync:'syncNav'})){
     const active=page===key;
     $(key+'Page').hidden=!active;
-    $(id).classList.toggle('active',active);
-    if(active)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');
+    if(!id)continue;
+    const selected=active||(key==='generator'&&page==='optimize');
+    $(id).classList.toggle('active',selected);
+    if(selected)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');
   }
   refreshAIUpdates(page);
   const [title,lead]=sampleIndex<0?titles[page]:[examples[sampleIndex][1],'查看示例需求和参考资料。使用模板后可以替换为自己的资料。'];
@@ -4133,9 +7913,10 @@ function renderPage(){
     if(sampleIndex>=0)previewTemplate(sampleIndex);else renderCatalog();
   }else if(page==='history')renderHistory();
   else if(page==='optimize')refreshOptimizer();
-  else if(page==='library')renderLibrary();
+  else if(page==='library'){hub.enter(kind==='community');renderLibrary()}
   else if(page==='sync')renderSync();
   else{syncProjectLead()}
+  sceneDesk.route(page,sampleIndex);
   window.scrollTo({top:0,behavior:'instant'});
   if(!first)(page==='generator'?$('generatorPage').querySelector('.stage:not([hidden]) h1'):$('pageHeading'))?.focus({preventScroll:true});
 }

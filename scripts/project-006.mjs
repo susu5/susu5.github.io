@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 const studio = {
   "id": 6,
   "name": "提示词工作台",
-  "desc": "从一句原话开始。整理需求、优化提示词，管理常用模板、提示词库与历史版本。",
+  "desc": "一句话生成专业提示词，引用项目旧稿继续优化。按事项对比版本，从 220 条社区提示词中挑一条，填空就能用。",
   "status": "已完成",
   "type": "AI 工具",
   "text": "",
@@ -20,7 +20,7 @@ const studio = {
     5
   ],
   "createdAt": "2026-12-24T15:00:00Z",
-  "updatedAt": "2026-12-24T15:00:00Z",
+  "updatedAt": "2026-12-29T11:06:13Z",
   "publishedAt": "2026-12-24T15:00:00Z"
 };
 export async function project006(output){

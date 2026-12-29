@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SUSU5 提示词工作台 · 使用说明与下载</title>
+<meta name="description" content="从一句话生成专业提示词，参考项目历史优化已有提示词，按事项对比不同版本。在线体验 220 条社区提示词，或下载 SUSU5 3.2.0 连接本机 AI 客户端。">
+<link rel="canonical" href="https://susu5.cn/downloads/">
+<meta property="og:image" content="https://susu5.cn/assets/prompt-studio-006.png">
+<style>
+*{box-sizing:border-box}html{scroll-padding:16px}body{margin:0;background:#f7f8f3;color:#163b32;font:16px/1.75 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+a{color:#10614e;text-underline-offset:4px}button{font:inherit;color:inherit;cursor:pointer}
+main,header,footer{max-width:1232px;margin:auto;padding:0 40px}nav,footer,nav div,.actions,.links a,.tabs{display:flex;align-items:center;gap:18px}nav,footer,.links a{justify-content:space-between}
+nav{padding:17px 0;border-bottom:1px solid #d0ddd6}nav a,.links a{text-decoration:none}nav a:hover,.links a:hover{text-decoration:underline}
+.brand{font:700 30px/1 Georgia;letter-spacing:-1.6px}.brand b{color:#bd6145}nav div{font-size:14px}
+.hero{display:grid;grid-template-columns:.86fr 1.22fr;align-items:center;gap:42px;padding:54px 0 48px}
+h1,h2,h3,p,figure{margin:0}h1,h2{font-family:"Noto Serif SC",SimSun,serif;line-height:1.34}h1{font-size:clamp(35px,4vw,52px);margin:14px 0 16px;letter-spacing:-.02em}h2{font-size:clamp(25px,3vw,34px);margin:7px 0 14px}
+small{color:#417260;letter-spacing:1px;font:600 13px/1.6 Consolas,monospace}p{color:#456256;margin:8px 0 16px}
+.actions{gap:10px;flex-wrap:wrap;margin-top:22px}.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;background:#fff;border:1px solid #bdd0c4;padding:8px 18px;font-weight:600;border-radius:8px;font-size:15px;text-decoration:none}
+.primary{background:#105742;color:#fff;border-color:#105742}.button:hover{box-shadow:0 3px 12px #2144391f;border-color:#397968}
+.hint,figcaption,footer{font-size:14px;color:#507060}.hint{margin:12px 0 0}.tabs{gap:4px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{font-size:14px;border:none;background:transparent;border-radius:6px;padding:6px 12px}
+.tabs [aria-pressed=true]{background:#dbede1;font-weight:700;color:#0f5241}
+figure a{display:block;border-radius:12px;overflow:hidden;box-shadow:0 14px 35px #1c4c3614;border:1px solid #cfdbd5;background:#e6ede6}
+figure img{display:block;width:100%;object-fit:contain;aspect-ratio:1.33;cursor:zoom-in}
+figcaption{margin-top:12px;min-height:26px}
+section{padding:38px 0;border-top:1px solid #cddbd1}.row{display:grid;grid-template-columns:1fr 1fr;gap:34px}article{max-width:615px}
+details{border-top:1px solid #d3e0d7;padding:14px 0}summary{font-weight:600;cursor:pointer}summary::marker{color:#52795f}
+#install{background:#e8f1e9;border-radius:16px;border:1px solid #d5e4da;padding:30px 32px;margin-bottom:36px}
+#install article+article{padding-left:30px;border-left:1px solid #c3d5c9}#install p{font-size:15px}
+pre{font:14px/1.7 inherit;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;background:#fff;padding:15px;border-radius:6px}
+.links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}.links a{padding:9px 0;border-bottom:1px solid #d3e0d7}.links span{font:14px monospace}
+footer{padding-bottom:32px;flex-wrap:wrap}.notice{min-height:25px;font-size:14px;margin:6px 0}#install summary{font-size:14px}
+@media(max-width:920px){.hero{grid-template-columns:1fr;gap:26px;padding:32px 0}.row{grid-template-columns:1fr;gap:18px}#install article+article{padding:22px 0 0;border-left:none;border-top:1px solid #c3d5c9}article{max-width:none}}
+@media(max-width:620px){main,header,footer{padding-inline:18px}#install{padding:20px}.tabs{justify-content:space-between;gap:0}.tabs button{padding:6px;font-size:13px}.links{grid-template-columns:1fr}nav div{gap:12px}.button{padding:8px 12px}h1{font-size:36px}.brand{font-size:26px}}
+</style></head>
+<body>
+<header><nav><a href="/" class="brand">Susu<b>.</b></a><div><a href="/prompt/">打开工作台</a><a href="/prompt/?collection=all#/library/community">社区词库</a><a href="https://github.com/susu5/susu5-ai-prompt-generator">GitHub ↗</a></div></nav></header>
+<main>
+<div class="hero">
+<div><small>SUSU5　/　提示词工作台　3.2.0</small>
+<h1>把好用的提示词<br>留给下一次。</h1>
+<p>「按上次的标准写。」上次，是哪一版？</p>
+<p>从一句话开始，让 AI 问清要求，生成专业提示词。已有原稿，就选一个项目，参考过去的版本继续优化。每次改了什么，按事项一眼就能查到。</p>
+<div class="actions"><a class="button primary" href="/prompt/">在线体验 ↗</a><a class="button" href="#install">连接与下载 ↓</a></div>
+<p class="hint">还没有连接 AI？<a href="/prompt/?collection=all#/library/community">先试试 220 条社区提示词</a>，填空后就能复制。</p>
+</div>
+<figure>
+<div class="tabs" role="group" aria-label="切换实拍页面">
+<button type="button" aria-pressed="true" data-pic="history" data-text="同一场读书会，基础版、候补版和临时改期版都能找回。">版本管理</button>
+<button type="button" aria-pressed="false" data-pic="optimize" data-text="优化周会提示词，明确哪些行动已确定，哪些负责人仍待确认。">提示词优化</button>
+<button type="button" aria-pressed="false" data-pic="generate" data-text="核对需求后，生成、审核并保存第一版读书会通知提示词。">专业生成</button>
+<button type="button" aria-pressed="false" data-pic="library" data-text="找到一条好用的提示词，填空、复制或收藏到「我的」。">社区词库</button></div>
+<a id="full" target="_blank" rel="noopener" href="/assets/studio-32023/history.png"><img id="picture" alt="按项目和事项查看提示词历史版本，点击查看完整截图" src="/assets/studio-32023/history.png"></a>
+<figcaption aria-live="polite">同一场读书会，基础版、候补版和临时改期版都能找回。</figcaption>
+</figure></div>
+<section id="install" class="row">
+<article><small>01　/　推荐</small><h2>在 AI 客户端中连接</h2>
+<p>复制指令，粘贴到 Codex、WorkBuddy、Antigravity 或 DeepSeek Harness 的本机任务中。客户端需要有运行命令的权限。已有技能会尝试直接打开，首次使用按提示确认安装、数据文件夹和保存方式。</p>
+<button class="button primary" type="button" id="copy">复制连接指令</button>
+<div class="notice" aria-live="polite" id="message"></div>
+<details id="command"><summary>查看完整指令</summary><pre id="instruction">请在当前本机客户端打开 SUSU5 提示词工作台并连接可用模型。已有 susu5-ai-prompt-generator 技能就直接启动，不覆盖。未安装时先确认 Node.js 18+，仅从 https://susu5.cn/downloads/SUSU5-Connect.cjs 下载到新临时目录，禁止跟随重定向，核对文件 SHA-256 为 1f0affafd6333fb0d64288bd46ddec5459329f56460060e7e70be4af867e3031，匹配后在该目录运行 node SUSU5-Connect.cjs --connect ，让安装器识别客户端并打开一次。若返回 current 模式，请按已安装技能的会话协议继续连接。下载或校验失败请停止并提示我从 https://susu5.cn/downloads/ 手动安装。首次由我选择数据目录、保存和同步权限，保留现有历史和设置。</pre></details>
+</article>
+<article><small>02　/　手动安装</small><h2>下载统一安装包</h2>
+<p>解压 ZIP，在客户端本机对话中添加「SUSU5_一键安装.cjs」并发送「请用随附的 SUSU5 安装器运行 --connect，识别客户端并打开工作台」。升级前请先备份。</p>
+<a class="button" href="SUSU5-v3.2.0.zip" download>下载 3.2.0　↓ ZIP</a>
+<p class="hint">需要 Node.js 18+，归档需要 Python 3.10+。<br><a href="SHA256SUMS.txt">查看文件校验值</a>　<a href="https://github.com/susu5/susu5-ai-prompt-generator/releases/tag/v3.2.0">GitHub 镜像</a></p>
+</article>
+</section>
+<section><h2>使用前，了解这几件事</h2>
+<details><summary>网页能直接做什么？</summary><p>可以使用场景模板、浏览词库、关键词搜索、填空、复制、收藏与备份。AI 追问、生成、审核、优化和语义搜索需要连接模型。可使用客户端模型，也可在本机工作台配置自己的 API。提交时，相关输入和资料会传给所选模型。</p></details>
+<details><summary>下次怎么打开？</summary><p>在安装技能的客户端发送「打开 SUSU5 工作台」。如果模型通过当前对话逐轮处理，请保持客户端任务运行。首次授权报错时，重新打开工作台，在「同步」核对来源开关。</p></details>
+<details><summary>自动保存和外部提示词归档有什么区别？</summary><p>打开自动保存后，在工作台生成的提示词直接存入历史。要归档其他客户端的成稿，请在「同步」只勾选允许的来源，并由客户端提供相应的文件或回执。工作台可见且空闲时约每 5 分钟检查一次。要定时用 AI 归类，进入「同步 → 在 Codex 启用定时归档」，复制指令并在 Codex 确认。</p></details>
+<details><summary>如何更新版本或换电脑？</summary><p>先在「设置 → 数据与备份」导出完整备份包。新电脑选好数据文件夹再导入。备份包含已保存的附件原件，未加密，请妥善保管。网页与本机客户端分别保存，暂不跨电脑自动同步。</p><p>正式渠道可在「设置 → 更新」检查签名更新，验证后下次打开生效。早期版本或本机预览渠道切换到正式版，请先备份，再按统一安装包内的说明升级。</p></details>
+<details id="clients"><summary>按客户端分别下载</summary><p>这些是供手动导入的技能包。能否连接内置模型取决于客户端版本、权限和接口。</p>
+<div class="links"><a href="codex.zip" download>Codex <span>↓ ZIP</span></a><a href="workbuddy.zip" download>WorkBuddy <span>↓ ZIP</span></a><a href="antigravity.zip" download>Antigravity <span>↓ ZIP</span></a><a href="dsh.zip" download>DeepSeek Harness <span>↓ ZIP</span></a><a href="doubao.zip" download>豆包 <span>↓ ZIP</span></a><a href="qianwen.zip" download>千问 <span>↓ ZIP</span></a><a href="generic.zip" download>其他 Agent <span>↓ ZIP</span></a></div></details>
+</section>
+</main><footer><span>工作台实拍，使用演示资料。点击图片可查看原图。</span><a href="/prompt/">打开工作台 ↗</a></footer>
+<script>
+const select=q=>document.querySelector(q)
+for(const button of document.querySelectorAll('[data-pic]'))button.addEventListener('click',()=>{
+ for(const other of document.querySelectorAll('[data-pic]'))other.setAttribute('aria-pressed',String(other===button))
+ select('#picture').src=select('#full').href='/assets/studio-32023/'+button.dataset.pic+'.png'
+ select('#picture').alt=button.dataset.text+' 点击查看完整截图'
+ select('figcaption').textContent=button.dataset.text
+})
+select('#copy').onclick=async()=>{
+ try{await navigator.clipboard.writeText(select('#instruction').textContent)
+ select('#message').textContent='已复制。请粘贴到客户端的本机对话中发送。'}
+ catch{select('#command').open=true
+ const range=document.createRange();range.selectNodeContents(select('#instruction'));const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range)
+ select('#message').textContent='浏览器未允许自动复制，请手动复制下方指令。'}
+}
+</script>
+</body></html>

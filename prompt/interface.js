@@ -30,7 +30,7 @@ const showRoute=r=>{location.hash='/'+r};
 const brand=q('.top .brand');
 brand.title='Susu5 · 个人创作档案\\n把好奇心，做成作品。'.replace('\\n','\n');
 const brandLink=add(brand,'<a class="vHome" target="_blank" rel="noopener noreferrer" aria-label="打开 Susu5 个人网站" href="https://susu5.cn/"></a>','beforebegin');brandLink.append(brand);
-['从一个想法开始，整理完整需求','保留原意，把需求表达得更清楚','从熟悉的工作场景开始','收藏值得反复使用的提示词','找回每一次思考与修改','汇集、整理不同来源的提示词'].forEach((t,i)=>all('.top nav a')[i].title=t);
+for(const [id,label] of Object.entries({home:'生成或优化提示词',templates:'从熟悉的工作场景开始',library:'收藏值得反复使用的提示词',history:'找回每一次思考与修改',syncNav:'汇集、整理不同来源的提示词'}))el(id).title=label;
 el('help').title='使用说明';el('attach').title='添加文档、音视频、网站地址或聊天记录链接';el('quickDraft').title='先按现有内容整理一版，再继续修改';el('generate').title='分析想法，确认本次需求';
 const win=add(document.body,'<dialog class="vWin" aria-labelledby="vDialogTitle"><header><h2 id="vDialogTitle"></h2><button class="vClose" aria-label="关闭面板">'+svg('x')+'</button></header><section class="vBody"></section></dialog>');
 const closeV=()=>win.close();
@@ -235,6 +235,20 @@ const opLabelV=add(out,'<div class="vLabel"></div>','beforebegin');
 const opNew=add(el('opCollect'),'<button class="vbtn" id="vAgainOp">'+svg('swap')+'再次优化</button>','beforebegin');
 const opSave=add(el('opCollect'),'<button class="vbtn" id="vSaveOp">'+svg('save')+'保存版本</button>','beforebegin');
 let previous=null,parentEntry=null,lastRun=null;
+let carriedId='';
+function carryVersion(entry){
+ carriedId=entry?.id&&entry.prompt?.text?.trim()===opt.value.trim()?entry.id:'';
+}
+function carriedVersion(){
+ if(!carriedId)return null;
+ const e=historyList.find(row=>row.id===carriedId);
+ if(!e||e.prompt.text.trim()!==opt.value.trim())return null;
+ if(el('opProject').value&&el('opProject').value!==projectOf(e))return null;
+ if(el('opMatter').value&&el('opMatter').value!==e.matter)return null;
+ return e;
+}
+opt.addEventListener('input',()=>{carriedId=''});
+el('opClear').addEventListener('click',()=>{carriedId=''});
 function followUp(note){
  if(!note||!out.value.trim()||aiActive('optimize'))return;
  if(!requireModel(modelRoute()))return;
@@ -297,13 +311,14 @@ opSave.onclick=()=>{
   if(unchanged)Object.assign(prompt,{viaAI:true,imported:false,model:lastRun.model.name});
   const e=registerEntry(d,prompt,origin?.matter===mid?origin:null,unchanged?'提示词优化':'优化后手动编辑',!unchanged);parentEntry=e;
   syncSaveMatter();closeV();
+  Promise.resolve(saves).then(ok=>{if(ok!==false&&dest!==temporary)studioFlow.committedOpt()});
   Promise.resolve(saves).then(ok=>toast(dest===temporary?'仅本次会话保留 · V'+e.version:ok===false?'未能写入本机，请保留正文':'已保存到「'+projectName(dest)+'」 · V'+e.version));
  },'vPrime');
  strip(b,btnv('取消',closeV),save)
 };
 function optimized(data,res,model){
  lastRun={res,model:{name:model.name}};
- if(!previous||!data.raw.startsWith(previous.version.trim()+'\n\n补充要求\n')){previous=parentEntry=null}
+ if(!previous||!data.raw.startsWith(previous.version.trim()+'\n\n补充要求\n')){previous=null;parentEntry=carriedVersion()}
  restore.hidden=!previous;
  opDetails.replaceChildren();
  opLabelV.replaceChildren(content('span','已优化'),content('span',model.name));
@@ -330,16 +345,18 @@ window.susuView=Object.freeze({
  rank:rows=>visibleRows('opt',rows),
  reset:()=>{picks.gen=null;repaint('gen')},
  optimized,
+ carryVersion,
  offerOptimization:text=>{
+  const source=currentEntry;
   const action=btnv('继续优化',()=>{
-   if(aiActive('optimize'))return toast('优化页正在处理上次请求，请稍后再试');
+   if(aiActive('optimize'))return toast('正在优化上次提交的内容，请稍后再试');
    const move=()=>{
     expand(false);el('opClear').click();
     el('opProject').value='';el('opProject').dataset.chosen='true';el('opMatter').value='';
-    picks.opt=null;refreshOptimizer();showRoute('optimize');setText(opt,text);
+    picks.opt=null;refreshOptimizer();showRoute('optimize');setText(opt,text);carryVersion(source);
     requestAnimationFrame(()=>opt.focus())
    };
-   if(opt.value.trim())confirmChange('将本次正文带入优化页，替换之前的输入和结果？已保存的版本会保留。',move);
+   if(opt.value.trim())confirmChange('将本次正文带入「优化已有提示词」，替换之前的输入和结果？已保存的版本会保留。',move);
    else move()
   },'quiet','pen');
   el('download').before(action)
@@ -351,7 +368,7 @@ opt.addEventListener('input',()=>{
  restore.hidden=!previous
 });
 function applyPlaceholder(){
- const t=el('noPhrases');if(t.hidden)return;
+ const t=el('noPhrases');if(t.hidden||el('libraryPage').dataset.section)return;
  const blank=!phrases.length&&!el('libSearch')?.value;
  const heading=blank?'这里可以收藏你的好想法。':'没有找到匹配的内容。';
  const desc=blank?'遇到值得再次使用的内容，点击收藏，就可以随时回来找到它。':'换个关键词，或者清除筛选条件再试。';
