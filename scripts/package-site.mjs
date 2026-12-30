@@ -1,5 +1,6 @@
 import {execFileSync} from 'node:child_process';
-import {cp,mkdir,readdir,lstat} from 'node:fs/promises';
+import {createHash,verify} from 'node:crypto';
+import {cp,mkdir,readdir,lstat,readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {writePublicPages} from './public-pages.mjs';
@@ -21,6 +22,22 @@ async function rejectLinks(path){
 }
 for(const name of roots){const path=resolve(root,name);await rejectLinks(path);await cp(path,resolve(output,name),{recursive:true});}
 const distribution = ['downloads/index.html','downloads/连接指令.txt','downloads/SHA256SUMS.txt','channel/v1/index.json','channel/v1/community-5.json'];
+// Publish only the signed Windows stable release and the exact MSI it names.
+const feed = 'desktop/v1/stable.json';
+await rejectLinks(resolve(root,feed));
+const {payload,signature} = JSON.parse(await readFile(resolve(root,feed),'utf8'));
+const bytes = Buffer.from(payload,'base64');
+const key = Buffer.from('MCowBQYDK2VwAyEAxDgfi95Mi3ebv7Pl21KBg0IwJWL5MjglUIOJfOVmkPs=','base64');
+if (!verify(null,bytes,{key,type:'spki',format:'der'},Buffer.from(signature,'base64'))) throw new Error('Invalid desktop signature');
+const release = JSON.parse(bytes);
+if (release.product !== 'cn.susu5.prompt.desktop' || release.channel !== 'stable' || release.platform !== 'windows-x86_64'
+ || !/^\d+\.\d+\.\d+$/.test(release.version) || release.file !== 'SUSU5-Tauri-'+release.version+'-x64.msi') throw new Error('Invalid desktop release');
+const installer = 'desktop/v1/'+release.file;
+await rejectLinks(resolve(root,installer));
+const msi = await readFile(resolve(root,installer));
+if (msi.length !== release.bytes || createHash('sha256').update(msi).digest('hex') !== release.sha256) throw new Error('Desktop MSI mismatch');
+if (!(await readFile(resolve(root,'downloads/index.html'),'utf8')).includes('href="/'+installer+'"')) throw new Error('Stale desktop download link');
+distribution.push(installer,feed);
 for (const name of distribution) {
  const file = resolve(root, name);
  await rejectLinks(file);
