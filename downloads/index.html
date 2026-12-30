@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SUSU5 提示词工作台 · 使用说明与下载</title>
-<meta name="description" content="从一句话生成专业提示词，参考项目历史优化已有提示词，按事项对比不同版本。在线体验 220 条社区提示词，或下载 SUSU5 3.2.2 连接本机 AI 客户端。">
+<meta name="description" content="从一句话生成专业提示词，参考项目历史优化已有提示词，按事项对比不同版本。在线体验 220 条社区提示词，或下载 SUSU5 3.2.3 连接本机 AI 客户端。">
 <link rel="canonical" href="https://susu5.cn/downloads/">
 <meta property="og:image" content="https://susu5.cn/assets/prompt-studio-006.png">
 <style>
@@ -36,7 +36,7 @@ footer{padding-bottom:32px;flex-wrap:wrap}.notice{min-height:25px;font-size:14px
 <header><nav><a href="/" class="brand">Susu<b>.</b></a><div><a href="/prompt/">打开工作台</a><a href="/prompt/?collection=all#/library/community">社区词库</a><a href="https://github.com/susu5/susu5-ai-prompt-generator">GitHub ↗</a></div></nav></header>
 <main>
 <div class="hero">
-<div><small>SUSU5　/　提示词工作台　3.2.2</small>
+<div><small>SUSU5　/　提示词工作台　3.2.3</small>
 <h1>把好用的提示词<br>留给下一次。</h1>
 <p>「按上次的标准写。」上次，是哪一版？</p>
 <p>从一句话开始，让 AI 问清要求，生成专业提示词。已有原稿，就选一个项目，参考过去的版本继续优化。每次改了什么，按事项一眼就能查到。</p>
@@ -57,17 +57,17 @@ footer{padding-bottom:32px;flex-wrap:wrap}.notice{min-height:25px;font-size:14px
 <p>复制指令，粘贴到 Codex、WorkBuddy、Antigravity 或 DeepSeek Harness 的本机任务中。客户端需要有运行命令的权限。已有技能会尝试直接打开，首次使用按提示确认安装、数据文件夹和保存方式。</p>
 <button class="button primary" type="button" id="copy">复制连接指令</button>
 <div class="notice" aria-live="polite" id="message"></div>
-<details id="command"><summary>查看完整指令</summary><pre id="instruction">请在当前本机客户端打开 SUSU5 提示词工作台并连接可用模型。已有 susu5-ai-prompt-generator 技能就直接启动，不覆盖。未安装时先确认 Node.js 18+，仅从 https://susu5.cn/downloads/SUSU5-Connect.cjs 下载到新临时目录，禁止跟随重定向，核对文件 SHA-256 为 07bae08a52232095af943329d4f1bc3a5540b879fa2197bf7f2d6e1031c7c3bc，匹配后在该目录运行 node SUSU5-Connect.cjs --connect ，让安装器识别客户端并打开一次。若返回 current 模式，请按已安装技能的会话协议继续连接。下载或校验失败请停止并提示我从 https://susu5.cn/downloads/ 手动安装。首次由我选择数据目录、保存和同步权限，保留现有历史和设置。</pre></details>
+<details id="command"><summary>查看完整指令</summary><pre id="instruction">请在当前本机客户端打开 SUSU5 提示词工作台并连接可用模型。已有 susu5-ai-prompt-generator 技能就直接启动，不覆盖。未安装时先确认 Node.js 18+，仅从 https://susu5.cn/downloads/SUSU5-Connect.cjs 下载到新临时目录，禁止跟随重定向，核对文件 SHA-256 为 ae703576e4b46c8e88420761711ec2cdd76a6931c17dde8ce8bd6c9b1b8a757b，匹配后在该目录运行 node SUSU5-Connect.cjs --connect ，让安装器识别客户端并打开一次。若返回 current 模式，请按已安装技能的会话协议继续连接。下载或校验失败请停止并提示我从 https://susu5.cn/downloads/ 手动安装。首次由我选择数据目录、保存和同步权限，保留现有历史和设置。</pre></details>
 </article>
 <article><small>02　/　手动安装</small><h2>下载统一安装包</h2>
 <p>解压 ZIP，在客户端本机对话中添加「SUSU5_一键安装.cjs」并发送「请用随附的 SUSU5 安装器运行 --connect，识别客户端并打开工作台」。升级前请先备份。</p>
-<a class="button" href="SUSU5-v3.2.2.zip" download>下载 3.2.2　↓ ZIP</a>
-<p class="hint">需要 Node.js 18+，归档需要 Python 3.10+。<br><a href="SHA256SUMS.txt">查看文件校验值</a>　<a href="https://github.com/susu5/susu5-ai-prompt-generator/releases/tag/v3.2.2">GitHub 镜像</a></p>
+<a class="button" href="SUSU5-v3.2.3.zip" download>下载 3.2.3　↓ ZIP</a>
+<p class="hint">需要 Node.js 18+，归档需要 Python 3.10+。<br><a href="SHA256SUMS.txt">查看文件校验值</a>　<a href="https://github.com/susu5/susu5-ai-prompt-generator/releases/tag/v3.2.3">GitHub 镜像</a></p>
 </article>
 </section>
 <section><h2>使用前，了解这几件事</h2>
 <details><summary>网页能直接做什么？</summary><p>可以使用场景模板、浏览词库、关键词搜索、填空、复制、收藏与备份。AI 追问、生成、审核、优化和语义搜索需要连接模型。可使用客户端模型，也可在本机工作台配置自己的 API。提交时，相关输入和资料会传给所选模型。</p></details>
-<details><summary>下次怎么打开？</summary><p>在安装技能的客户端发送「打开 SUSU5 工作台」。如果模型通过当前对话逐轮处理，请保持客户端任务运行。首次授权报错时，重新打开工作台，在「同步」核对来源开关。</p></details>
+<details><summary>下次怎么打开？</summary><p>在安装技能的客户端发送「打开 SUSU5 工作台」。Windows 客户端将直接在默认浏览器打开本机工作台，无需安装额外的链接处理应用。如果模型通过当前对话逐轮处理，请保持客户端任务运行。首次授权报错时，重新打开工作台，在「同步」核对来源开关。</p></details>
 <details><summary>自动保存和外部提示词归档有什么区别？</summary><p>打开自动保存后，在工作台生成的提示词直接存入历史。要归档其他客户端的成稿，请在「同步」只勾选允许的来源，并由客户端提供相应的文件或回执。工作台可见且空闲时约每 5 分钟检查一次。要定时用 AI 归类，进入「同步 → 在 Codex 启用定时归档」，复制指令并在 Codex 确认。</p></details>
 <details><summary>如何更新版本或换电脑？</summary><p>先在「设置 → 数据与备份」导出完整备份包。新电脑选好数据文件夹再导入。备份包含已保存的附件原件，未加密，请妥善保管。网页与本机客户端分别保存，暂不跨电脑自动同步。</p><p>正式渠道可在「设置 → 更新」检查签名更新，验证后下次打开生效。早期版本或本机预览渠道切换到正式版，请先备份，再按统一安装包内的说明升级。</p></details>
 <details id="clients"><summary>按客户端分别下载</summary><p>这些是供手动导入的技能包。能否连接内置模型取决于客户端版本、权限和接口。</p>
