@@ -4,6 +4,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {writePublicPages} from './public-pages.mjs';
 import {project006} from './project-006.mjs';
+import {preparePromptWeb} from './prompt-web.mjs';
 
 const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
 const output=resolve(root,process.argv[2]||'_site');
@@ -27,6 +28,7 @@ for (const name of distribution) {
 }
 execFileSync(process.platform === 'win32' ? 'python' : 'python3',
  ['-I', '-B', '-X', 'utf8', resolve(root,'scripts/studio-assets.py'), output], {stdio:'inherit'});
+await preparePromptWeb(output);
 await project006(output);
 const pages=await writePublicPages({root,output,withPrompt:true});
 console.log('Prepared '+pages+' public pages, sitemap.xml and robots.txt.');
