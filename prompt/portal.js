@@ -2,7 +2,14 @@
 (()=>{
 'use strict';
 const prefix='#susu5-v1=';
-if(!location.hash.startsWith(prefix))return;
+if(!location.hash.startsWith(prefix)){
+ addEventListener('DOMContentLoaded',()=>{
+   const label=()=>{if(!document.title.includes('未连接')&&document.getElementById('vEnv')?.dataset.ready==='no')document.title+=' · 网页版未连接'};
+   new MutationObserver(label).observe(document.querySelector('title'),{childList:true});
+   label();
+ });
+ return;
+}
 let raw=location.hash.slice(prefix.length);
 history.replaceState(null,'',location.pathname);
 if(window!==top||location.origin!=='https://susu5.cn'||location.pathname!=='/prompt/')return;
@@ -35,7 +42,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  const path=origin+'/_susu5/open';
  let sent=false,complete=false;
  function quit(){
-   clearTimeout(slow);clearTimeout(ttl);removeEventListener('message',receive);
+   clearTimeout(auto);clearTimeout(slow);clearTimeout(ttl);removeEventListener('message',receive);
    claim='';frame.remove();
  }
  function expired(){
@@ -43,11 +50,18 @@ document.addEventListener('DOMContentLoaded',()=>{
    title.textContent='连接已失效';
    msg.textContent='请回到客户端重新启动技能，或继续使用未连接版。';
  }
+ let auto;
  const slow=setTimeout(()=>{
    if(complete)return;
    title.textContent='还没有连上本机工作台';
    msg.textContent='检查浏览器是否允许此网站访问本机。也可在客户端启动时指定本机模式，原有数据仍会保留。';
- },11000);
+ },8000);
+ auto=setTimeout(()=>{
+   if(!complete&&!sent&&claim){
+     title.textContent='正在切换到本机工作台';
+     local.click();
+   }
+ },15000);
  const ttl=setTimeout(expired,120000);
  skip.onclick=()=>{quit();location.replace('/prompt/')};
  local.onclick=()=>{
@@ -56,16 +70,18 @@ document.addEventListener('DOMContentLoaded',()=>{
    quit();location.replace(url);
  };
  function receive(e){
-   if(e.origin!==origin||e.source!==frame.contentWindow||complete)return;
+   if(e.origin!==origin||e.source!==frame.contentWindow)return;
+   if(sent&&e.data?.type==='susu5:status'&&typeof e.data.title==='string'&&/^SUSU5 · [a-zA-Z一-龥 ]{1,40}$/.test(e.data.title)){document.title=e.data.title;return}
+   if(complete)return;
    if(e.data?.type==='susu5:hello'&&!sent&&claim){
      sent=true;local.hidden=true;
      frame.contentWindow.postMessage({type:'susu5:pair',claim},origin);
      claim='';
    }else if(e.data?.type==='susu5:expired')expired();
    else if(e.data?.type==='susu5:opened'&&sent){
-     complete=true;clearTimeout(slow);clearTimeout(ttl);
-     removeEventListener('message',receive);box.remove();frame.hidden=false;
-     document.title='提示词工作台 · SUSU5 Prompt Studio';
+     complete=true;clearTimeout(auto);clearTimeout(slow);clearTimeout(ttl);
+     box.remove();frame.hidden=false;
+     if(!document.title.startsWith('SUSU5 · '))document.title='SUSU5 · 本机工作台';
    }
  }
  addEventListener('message',receive);
