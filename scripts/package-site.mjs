@@ -37,8 +37,10 @@ await rejectLinks(resolve(root,installer));
 const msi = await readFile(resolve(root,installer));
 if (msi.length !== release.bytes || createHash('sha256').update(msi).digest('hex') !== release.sha256) throw new Error('Desktop MSI mismatch');
 distribution.push(installer,feed);
+// Pin the verified next package before exposing its stable update pointer.
 // Keep prior download links usable for 2.0.7 clients with a cached manifest.
 for (const [name, digest] of [
+ ['desktop/v1/SUSU5-Tauri-2.0.9-x64.msi','d14ae3ae2d64c7eb93fee5c7d6343bad9fb7c3a943e3bae33dc6685dd5909c9e'],
  ['desktop/v1/SUSU5-Tauri-2.0.7-x64.msi','c04db39292b10dc4c5f8628da203063d96140fa47440590cda3ed9565aeddf45'],
  ['downloads/SUSU5-Setup-2.0.7-x64.msi','f9651f630924936b619267a97582d0303ac63cbee558ba697fb980820609c685']
 ]) {
