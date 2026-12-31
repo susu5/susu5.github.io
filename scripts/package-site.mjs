@@ -43,6 +43,7 @@ if (msi.length !== release.bytes || createHash('sha256').update(msi).digest('hex
 distribution.push(installer,feed);
 // Keep prior download links usable for clients with a cached manifest.
 for (const [name, digest] of [
+ ['desktop/v1/SUSU5-Tauri-2.0.11-x64.msi','2cc1863ea32700e6a471aff810c9c59c034abdcfa85d6364b3bd9413bedf75eb'],
  ['desktop/v1/SUSU5-Tauri-2.0.9-x64.msi','d14ae3ae2d64c7eb93fee5c7d6343bad9fb7c3a943e3bae33dc6685dd5909c9e'],
  ['desktop/v1/SUSU5-Tauri-2.0.8-x64.msi','23cd44b8bf08af935f728156898de6b47928ec8a09ec0ae845b40d9762d90381'],
  ['desktop/v1/SUSU5-Tauri-2.0.7-x64.msi','c04db39292b10dc4c5f8628da203063d96140fa47440590cda3ed9565aeddf45'],
