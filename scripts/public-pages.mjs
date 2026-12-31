@@ -100,6 +100,7 @@ export async function writePublicPages({ root, output, withPrompt = false }) {
   }
 
   if (withPrompt && !entries.has('/prompt/')) entries.set('/prompt/', '');
+  if (withPrompt) entries.set('/downloads/', '');
   const urls = [...entries].map(([pathname, lastmod]) =>
     '  <url><loc>' + origin + pathname + '</loc>' + (lastmod ? '<lastmod>' + lastmod + '</lastmod>' : '') + '</url>'
   );

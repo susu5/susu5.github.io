@@ -1,0 +1,73 @@
+/* Shared by the pre-rendered site and the live project feed. */
+.site-page .studio-link {
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ font:600 14px/1.35 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+ white-space:nowrap;color:#fff;background:#00644f;padding:0 18px;min-height:42px;
+ border-radius:9px;transition:background .16s,transform .16s;box-shadow:0 3px 8px #083d2513;
+}
+.site-page .studio-link:hover {background:#004e3c;transform:translateY(-1px)}
+.studio-link svg {display:block;width:17px;height:17px;flex:none}
+.site-page .opening::before {display:none}
+.site-page .studio-feature {
+ display:flex;gap:16px;align-items:center;justify-content:space-between;
+ margin:20px 0 22px;padding:17px 22px;border-radius:14px;border:1px solid #cbded1;
+ background:linear-gradient(108deg,#edf6ed,#f8f7ed);color:var(--ink);
+ font:500 15px/1.55 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+}
+.studio-feature .studio-copy {display:flex;align-items:center;gap:14px;min-width:0}
+.studio-feature img {width:51px;height:51px;object-fit:contain;flex-shrink:0}
+.studio-feature .studio-title {display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px}
+.studio-title strong {font:700 20px/1.45 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:-.015em}
+.studio-title small {font:12px/1.5 Code,monospace;color:var(--forest)}
+.studio-copy p {font-size:14px;line-height:1.65;margin:3px 0 0;color:var(--muted)}
+.studio-feature .studio-choices {display:flex;align-items:center;gap:22px}
+.studio-feature .studio-web {display:inline-flex;gap:5px;align-items:center;color:var(--forest);font-size:14px;white-space:nowrap}
+.studio-web:hover{text-decoration:underline;text-underline-offset:5px}
+.site-page .studio-feature .studio-link {min-height:46px;padding-inline:20px;font-size:15px}
+.site-page[data-theme="dark"] .studio-feature {background:linear-gradient(105deg,#1d342a,#212d29);border-color:#3d584a}
+.site-page[data-theme="dark"] .studio-link {background:#ace2bd;color:#123328}
+.site-page[data-theme="dark"] .studio-link:hover {background:#caefd6}
+@media(max-width:900px) and (min-width:601px){
+ .top nav {gap:clamp(10px,2.5vw,23px);justify-content:center}
+ .top {gap:14px;grid-template-columns:auto 1fr auto}
+ .site-header-actions {gap:10px}
+ .site-page .studio-link {padding:0 12px;min-height:40px;font-size:13px;gap:6px}
+}
+@media(max-width:760px) and (min-width:601px){
+ .top nav a {font-size:14px}
+ .nav-en {font-size:10px}
+ .studio-feature .studio-web {display:none}
+ .site-page .studio-feature {gap:12px;padding:14px}
+ .studio-title strong {font-size:17px}
+ .studio-copy p {font-size:13px}
+ .studio-feature .studio-copy {gap:10px}
+ .site-page .studio-feature .studio-link {padding:0 14px;font-size:14px}
+}
+@media(max-width:680px) and (min-width:601px){
+ .shell {width:calc(100% - 44px)}
+ .top {gap:9px}
+ .top nav {gap:10px}
+ .top .brand {font-size:29px}
+ .nav-en{font-size:9px}
+}
+@media(max-width:600px){
+ .site-header-actions {gap:11px}
+ .site-page .studio-link {padding:0 13px;min-height:38px;font-size:13px;gap:6px}
+ .site-page .studio-feature {display:grid;gap:14px;margin:14px 0;padding:15px}
+ .studio-feature .studio-copy {gap:11px}
+ .studio-feature img {width:42px;height:42px}
+ .studio-title strong {font-size:17px}
+ .studio-copy p {font-size:13px;margin:3px 0 0}
+ .studio-feature .studio-choices {justify-content:space-between;gap:12px;flex-direction:row-reverse}
+ .site-page .studio-feature .studio-link {padding:0 17px;font-size:14px;min-height:42px}
+ .studio-feature .studio-web {font-size:13px}
+}
+@media(max-width:390px){
+ .studio-title small {display:none}
+ .studio-title strong {font-size:16px}
+ .site-page .studio-feature .studio-link {padding:0 12px;font-size:13px}
+ .studio-copy p {font-size:12px}
+ .site-page .studio-feature {padding:12px}
+ .studio-feature .studio-choices {gap:8px}
+}
+@media(prefers-reduced-motion:reduce){.site-page .studio-link:hover{transform:none;transition:none}}
