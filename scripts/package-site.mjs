@@ -37,18 +37,19 @@ await rejectLinks(resolve(root,installer));
 const msi = await readFile(resolve(root,installer));
 if (msi.length !== release.bytes || createHash('sha256').update(msi).digest('hex') !== release.sha256) throw new Error('Desktop MSI mismatch');
 distribution.push(installer,feed);
-// The original signed 2.0.7 is upgrade-only. Keep its bytes immutable for
-// installed clients. Use the repaired setup for manual installs and upgrades.
-const setup = release.version === '2.0.7' ? 'downloads/SUSU5-Setup-2.0.7-x64.msi' : installer;
-const setupSha = setup === installer ? release.sha256 : 'f9651f630924936b619267a97582d0303ac63cbee558ba697fb980820609c685';
-if (setup !== installer) {
- await rejectLinks(resolve(root,setup));
- const full = await readFile(resolve(root,setup));
- if (createHash('sha256').update(full).digest('hex') !== setupSha) throw new Error('Desktop setup mismatch');
- distribution.push(setup);
+// Keep prior download links usable for 2.0.7 clients with a cached manifest.
+for (const [name, digest] of [
+ ['desktop/v1/SUSU5-Tauri-2.0.7-x64.msi','c04db39292b10dc4c5f8628da203063d96140fa47440590cda3ed9565aeddf45'],
+ ['downloads/SUSU5-Setup-2.0.7-x64.msi','f9651f630924936b619267a97582d0303ac63cbee558ba697fb980820609c685']
+]) {
+ await rejectLinks(resolve(root,name));
+ const file = await readFile(resolve(root,name));
+ if (createHash('sha256').update(file).digest('hex') !== digest) throw new Error('Previous desktop installer mismatch');
+ distribution.push(name);
 }
 const page = await readFile(resolve(root,'downloads/index.html'),'utf8');
-if (!page.includes('href="/'+setup+'"') || !page.includes(setupSha)) throw new Error('Stale desktop download link or checksum');
+if (!page.includes('href="/'+installer+'"') || !page.includes(release.sha256) ||
+    !page.includes(release.bytes.toLocaleString('en-US')+' 字节')) throw new Error('Stale desktop download link, size or checksum');
 for (const name of distribution) {
  const file = resolve(root, name);
  await rejectLinks(file);
