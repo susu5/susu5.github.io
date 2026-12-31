@@ -45,7 +45,7 @@ function homeCards(items){return items.map(({kind,item},i)=>{
 function studioFeature(){
  return `<section class="studio-feature" aria-label="SUSU5 提示词工作台">
    <div class="studio-copy"><img src="/downloads/assets/susu5.ico" width="51" height="51" alt="">
-    <div><div class="studio-title"><strong>SUSU5 提示词工作台</strong><small>v2.0.9</small></div>
+    <div><div class="studio-title"><strong>SUSU5 提示词工作台</strong><small>v2.0.10</small></div>
     <p>把好用的提示词，留给下一次。</p></div>
    </div>
    <div class="studio-choices"><a class="studio-web" href="/prompt/">在线体验 ↗</a>
